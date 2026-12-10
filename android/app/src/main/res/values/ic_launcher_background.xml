@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- 和紙クリーム（正本アイコン design/icon/icon-master.webp の地色サンプル #FAEFD6） -->
+    <color name="ic_launcher_background">#FAEFD6</color>
+</resources>
