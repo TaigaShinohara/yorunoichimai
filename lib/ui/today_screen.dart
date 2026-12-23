@@ -2,9 +2,11 @@ import 'dart:async';
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 
 import '../app_state.dart';
 import '../core/day_boundary.dart';
+import '../core/onboarding.dart';
 import '../core/text_formatter.dart';
 import '../core/transcript_buffer.dart';
 import '../data/journal.dart';
@@ -173,6 +175,15 @@ class _TodayScreenState extends State<TodayScreen> {
       _restorePendingDraft();
       _checkAiPrepareHint();
       _checkParallelAudioNote();
+      // 初回の案内の最後で選んだことを、そのまま始める。
+      switch (_app.takeStart()) {
+        case OnboardingStart.speak:
+          unawaited(_startRecording());
+        case OnboardingStart.write:
+          _openQuiet();
+        case OnboardingStart.none:
+          break;
+      }
     });
   }
 
@@ -184,6 +195,19 @@ class _TodayScreenState extends State<TodayScreen> {
     _quietController.dispose();
     super.dispose();
   }
+
+  void _openQuiet() => setState(() {
+        _notice = null;
+        _showAudioFallback = false;
+        _quietStartedAt = _app.clock();
+        _phase = _Phase.quiet;
+      });
+
+  /// 案内を見た人の、はじめての1枚か。
+  bool get _isFirstSheet =>
+      _app.store.onboarding.reached != null &&
+      _app.store.sheets.length == 1 &&
+      _app.store.sheets.single.fragments.length == 1;
 
   Future<void> _loadIdleChips() async {
     final chips = await _app.fetchContextChips();
@@ -607,6 +631,7 @@ class _TodayScreenState extends State<TodayScreen> {
       _savedDayKey = dayKeyFor(fragment.createdAt);
       _phase = _Phase.saved;
     });
+    if (_isFirstSheet) unawaited(HapticFeedback.successNotification());
   }
 
   /// 「音声だけでも残す」：認識を併用せず、声だけを録り直す経路（U3-06）。
@@ -815,6 +840,7 @@ class _TodayScreenState extends State<TodayScreen> {
       _savedDayKey = dayKeyFor(fragment.createdAt);
       _phase = _Phase.saved;
     });
+    if (_isFirstSheet) unawaited(HapticFeedback.successNotification());
   }
 
   Future<void> _saveQuiet() async {
@@ -854,6 +880,7 @@ class _TodayScreenState extends State<TodayScreen> {
       _savedDayKey = dayKeyFor(fragment.createdAt);
       _phase = _Phase.saved;
     });
+    if (_isFirstSheet) unawaited(HapticFeedback.successNotification());
   }
 
   @override
@@ -972,12 +999,7 @@ class _TodayScreenState extends State<TodayScreen> {
                     ),
                   TextButton.icon(
                     key: const ValueKey('quiet-button'),
-                    onPressed: () => setState(() {
-                      _notice = null;
-                      _showAudioFallback = false;
-                      _quietStartedAt = _app.clock();
-                      _phase = _Phase.quiet;
-                    }),
+                    onPressed: _openQuiet,
                     icon: const Icon(Icons.edit_outlined),
                     label: const Text('文字で書く'),
                   ),
@@ -1075,7 +1097,12 @@ class _TodayScreenState extends State<TodayScreen> {
                 child: Text(
                   _audioOnlyMode
                       ? '声だけを残しています'
-                      : (_liveText.isEmpty ? '話してみて' : _liveText),
+                      : (_liveText.isEmpty
+                          // 最初の1枚だけ、案内での答えに合わせて声をかける。
+                          ? (_app.store.sheets.isEmpty
+                              ? firstPrompt(_app.store.onboarding.concern)
+                              : '話してみて')
+                          : _liveText),
                   // 案内はアプリの言葉、話した文は自分の言葉。
                   style: waiting
                       ? theme.textTheme.titleLarge
@@ -1373,7 +1400,7 @@ class _TodayScreenState extends State<TodayScreen> {
                     Text(
                       _savedAudioOnly
                           ? '聞き取れなかったけれど、声は今日の1枚で聞けます。'
-                          : 'また明日。',
+                          : (_isFirstSheet ? 'はじめての1枚が、残りました。' : 'また明日。'),
                       textAlign: TextAlign.center,
                       style: theme.textTheme.bodyLarge
                           ?.copyWith(color: quietInk(context)),

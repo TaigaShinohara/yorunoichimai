@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:flutter/foundation.dart';
 
 import 'core/night_mode.dart';
+import 'core/onboarding.dart';
 import 'core/text_pipeline.dart';
 import 'data/journal.dart';
 import 'data/weather.dart';
@@ -190,6 +191,30 @@ class AppState extends ChangeNotifier {
     await store.save();
     notifyListeners();
     return 'この前の記録を整え直したよ。';
+  }
+
+  /// 初回の案内を終えた後、今日画面が最初にすること。
+  OnboardingStart _start = OnboardingStart.none;
+
+  /// 最初にすることを一度だけ受け取る。
+  OnboardingStart takeStart() {
+    final start = _start;
+    _start = OnboardingStart.none;
+    return start;
+  }
+
+  /// 初回の案内を終える。スキップも「あとで」も完了として扱う。
+  Future<void> finishOnboarding(
+    OnboardingStart start, {
+    OnboardingPage? skippedAt,
+  }) async {
+    if (store.onboarding.done) return;
+    store.onboarding
+      ..version = onboardingVersion
+      ..skippedAt = skippedAt;
+    _start = start;
+    notifyListeners();
+    await store.save();
   }
 
   void touch() => notifyListeners();

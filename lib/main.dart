@@ -14,6 +14,7 @@ import 'data/weather.dart';
 import 'services/audio_service.dart';
 import 'services/speech_service.dart';
 import 'ui/kami_to_akari.dart';
+import 'ui/onboarding_screen.dart';
 import 'ui/review_screen.dart';
 import 'ui/sheet_screen.dart';
 import 'ui/today_screen.dart';
@@ -66,9 +67,29 @@ class YorunoApp extends StatelessWidget {
           supportedLocales: const [Locale('ja')],
           localizationsDelegates: GlobalMaterialLocalizations.delegates,
           theme: buildKamiToAkariTheme(night: night),
-          home: HomeShell(state: state),
+          home: _Entrance(state: state),
         );
       },
+    );
+  }
+}
+
+/// はじめて開いた人には案内を、それ以外は本体を出す。
+class _Entrance extends StatelessWidget {
+  const _Entrance({required this.state});
+
+  final AppState state;
+
+  @override
+  Widget build(BuildContext context) {
+    return AnimatedBuilder(
+      animation: state,
+      builder: (context, _) => AnimatedSwitcher(
+        duration: const Duration(milliseconds: 300),
+        child: state.store.onboarding.done
+            ? HomeShell(state: state)
+            : OnboardingScreen(state: state),
+      ),
     );
   }
 }
