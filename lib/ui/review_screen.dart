@@ -112,8 +112,8 @@ class _ReviewScreenState extends State<ReviewScreen> {
     Navigator.of(context).push(
       MaterialPageRoute(
         builder: (_) => PaperPage(
-          // タイトルは生の日付文字列でなく、年まで入れた日付にする（M-12）。
-          title: formatSheetDateLabel(sheet.dayDate),
+          // 月日は紙の頭にあるので、ここは年だけを足す（M-12。同じ日付を2度出さない）。
+          title: '${sheet.dayDate.year}年',
           child: SheetView(
             sheet: sheet,
             audioService: state?.audio,

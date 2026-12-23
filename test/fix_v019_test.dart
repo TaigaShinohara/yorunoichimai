@@ -1,3 +1,4 @@
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
@@ -226,6 +227,17 @@ void main() {
     expect(find.textContaining('聞き取りを優先しています'), findsNothing);
   });
 
+  testWidgets('声を残せない iPhone では「声も残す」を出さない', (tester) async {
+    final store = JournalStore.inMemory()..parallelAudioOk = false;
+    final state = await makeState(store: store);
+    await tester.pumpWidget(MaterialApp(home: SettingsScreen(state: state)));
+    await settle(tester);
+    expect(find.byKey(const ValueKey('setting-weather-place')), findsOneWidget);
+    expect(find.byKey(const ValueKey('setting-parallel-audio')), findsNothing);
+    expect(find.byKey(const ValueKey('setting-parallel-audio-restore')),
+        findsNothing);
+  }, variant: TargetPlatformVariant.only(TargetPlatform.iOS));
+
   testWidgets('R-03：静かモードの整形中は「待たずに保存する」と出て、取消でそのまま保存される',
       (tester) async {
     final backend = OnDeviceAiBackend(
@@ -244,6 +256,7 @@ void main() {
       find.byKey(const ValueKey('quiet-field')),
       '買い物に行った。',
     );
+    await tester.pump();
     await tester.tap(find.byKey(const ValueKey('quiet-save-button')));
     await tester.pump();
     await tester.pump();

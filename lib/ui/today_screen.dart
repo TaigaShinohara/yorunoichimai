@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 
 import '../app_state.dart';
@@ -1019,7 +1020,9 @@ class _TodayScreenState extends State<TodayScreen> {
           if (_showPermissionHint) ...[
             const SizedBox(height: YorunoSpace.s),
             Text(
-              'マイクの許可は、端末の設定 → アプリ → よるの1まい → 権限 から変えられます。',
+              defaultTargetPlatform == TargetPlatform.iOS
+                  ? 'マイクと音声認識の許可は、設定 → アプリ → よるの1まい から変えられます。'
+                  : 'マイクの許可は、端末の設定 → アプリ → よるの1まい → 権限 から変えられます。',
               key: const ValueKey('permission-hint'),
               style: theme.textTheme.bodySmall,
             ),
@@ -1313,10 +1316,14 @@ class _TodayScreenState extends State<TodayScreen> {
           ),
         ),
         const SizedBox(height: YorunoSpace.m),
-        FilledButton(
-          key: const ValueKey('quiet-save-button'),
-          onPressed: _saveQuiet,
-          child: const Text('これで保存'),
+        // 何も書いていない間は押せない（押しても無反応、を作らない）。
+        ValueListenableBuilder<TextEditingValue>(
+          valueListenable: _quietController,
+          builder: (context, value, _) => FilledButton(
+            key: const ValueKey('quiet-save-button'),
+            onPressed: value.text.trim().isEmpty ? null : _saveQuiet,
+            child: const Text('これで保存'),
+          ),
         ),
         TextButton(
           onPressed: () => setState(() => _phase = _Phase.idle),

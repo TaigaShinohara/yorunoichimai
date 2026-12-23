@@ -131,7 +131,7 @@ void main() {
     expect(store.parallelAudioOk, isTrue);
     expect(store.parallelAudioNoticePending, isFalse);
 
-    await tester.pageBack();
+    await tester.tap(find.byType(BackButton));
     await tester.pumpAndSettle();
     // 今日画面に戻ると、知らせは消えている（実態と説明が一致する）。
     await tester.tap(find.descendant(

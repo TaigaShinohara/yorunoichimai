@@ -6,7 +6,12 @@
 /// 画面とテストはこの interface だけを見る（Fake は本ファイル末尾）。
 library;
 
+import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
+
+/// 声そのものを残せる端末か。iOS は録音のネイティブ側が未実装のため、
+/// 声を残す導線と設定を出さない（文字起こしは使える）。
+bool get canKeepVoice => defaultTargetPlatform == TargetPlatform.android;
 
 abstract class AudioService {
   /// [path] へ録音を開始する。マイクが取れず開始できない場合は false
@@ -36,7 +41,7 @@ abstract class AudioService {
 /// ネイティブ実装。Android は MainActivity の MethodChannel
 /// （MediaRecorder／MediaPlayer）へ橋渡しする。
 /// iOS はネイティブ側が未実装のため、呼び出しは false／no-op に倒れる
-/// （iOS ビルド自体が未実施。成立範囲は FIX_v0.1.8 に記録）。
+/// （成立範囲は FIX_v0.1.8 に記録）。
 class NativeAudioService implements AudioService {
   NativeAudioService([MethodChannel? channel])
       : _channel = channel ?? const MethodChannel('yorunoichimai/audio') {
