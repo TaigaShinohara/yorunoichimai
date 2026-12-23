@@ -9,7 +9,7 @@ import 'package:yorunoichimai/main.dart';
 import 'package:yorunoichimai/services/audio_service.dart';
 import 'package:yorunoichimai/services/on_device_ai.dart';
 import 'package:yorunoichimai/services/speech_service.dart';
-import 'package:yorunoichimai/ui/review_screen.dart';
+import 'package:yorunoichimai/ui/settings_screen.dart';
 
 WeatherService failingWeather() => WeatherService(
       client: MockClient((_) async => http.Response('error', 500)),
@@ -65,13 +65,7 @@ Future<void> restoreFromSettings(WidgetTester tester, JournalStore store) async 
   await tester.pumpWidget(const SizedBox());
   await tester.pump();
   await tester.pumpWidget(MaterialApp(
-    home: Scaffold(
-      body: ReviewScreen(
-        sheets: store.sheets,
-        now: DateTime(2026, 12, 3, 22, 0),
-        state: state,
-      ),
-    ),
+    home: SettingsScreen(state: state),
   ));
   await settle(tester);
   await tester.scrollUntilVisible(
@@ -130,20 +124,15 @@ void main() {
       matching: find.text('振り返り'),
     ));
     await settle(tester);
-    final reviewScrollable = find
-        .descendant(of: find.byType(ReviewScreen), matching: find.byType(Scrollable))
-        .first;
-    await tester.scrollUntilVisible(
-      find.byKey(const ValueKey('setting-parallel-audio-restore')),
-      200,
-      scrollable: reviewScrollable,
-    );
-    await tester.pump();
+    await tester.tap(find.byKey(const ValueKey('open-settings')));
+    await tester.pumpAndSettle();
     await tester.tap(find.byKey(const ValueKey('setting-parallel-audio-restore')));
     await settle(tester);
     expect(store.parallelAudioOk, isTrue);
     expect(store.parallelAudioNoticePending, isFalse);
 
+    await tester.pageBack();
+    await tester.pumpAndSettle();
     // 今日画面に戻ると、知らせは消えている（実態と説明が一致する）。
     await tester.tap(find.descendant(
       of: find.byType(NavigationBar),

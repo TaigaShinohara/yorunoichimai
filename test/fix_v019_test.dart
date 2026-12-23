@@ -9,7 +9,8 @@ import 'package:yorunoichimai/main.dart';
 import 'package:yorunoichimai/services/audio_service.dart';
 import 'package:yorunoichimai/services/on_device_ai.dart';
 import 'package:yorunoichimai/services/speech_service.dart';
-import 'package:yorunoichimai/ui/review_screen.dart';
+import 'package:yorunoichimai/ui/settings_screen.dart';
+import 'package:yorunoichimai/ui/sheet_view.dart';
 
 WeatherService failingWeather() => WeatherService(
       client: MockClient((_) async => http.Response('error', 500)),
@@ -43,12 +44,12 @@ Future<void> settle(WidgetTester tester, [int times = 6]) async {
   }
 }
 
-/// 確認画面に出ている要約行（「・」始まりのテキスト）を表示順に拾う。
+/// 確認画面に出ている要約行を表示順に拾う。
+/// 題になった一文は末尾の句点を落として出るので、補って比べる。
 List<String> shownSummaryLines(WidgetTester tester) {
   final lines = <String>[];
-  for (final e in find.byWidgetPredicate((w) =>
-      w is Text && (w.data ?? '').startsWith('・')).evaluate()) {
-    lines.add((e.widget as Text).data!.substring(1));
+  for (final line in tester.widgetList<PaperLine>(find.byType(PaperLine))) {
+    lines.add(line.text.endsWith('。') ? line.text : '${line.text}。');
   }
   return lines;
 }
@@ -207,13 +208,7 @@ void main() {
     final store = JournalStore.inMemory()..parallelAudioOk = false;
     final state = await makeState(store: store);
     await tester.pumpWidget(MaterialApp(
-      home: Scaffold(
-        body: ReviewScreen(
-          sheets: store.sheets,
-          now: DateTime(2026, 12, 3, 22, 0),
-          state: state,
-        ),
-      ),
+      home: SettingsScreen(state: state),
     ));
     await settle(tester);
     await tester.scrollUntilVisible(
@@ -227,7 +222,8 @@ void main() {
     await tester.pump();
     expect(store.parallelAudioOk, isTrue);
     // 戻すと、状態表示も同時録音ありに戻る
-    expect(find.textContaining('声も録音しています'), findsOneWidget);
+    expect(find.text('オン'), findsOneWidget);
+    expect(find.textContaining('聞き取りを優先しています'), findsNothing);
   });
 
   testWidgets('R-03：静かモードの整形中は「待たずに保存する」と出て、取消でそのまま保存される',
@@ -259,7 +255,7 @@ void main() {
     await tester.pump(const Duration(seconds: 6));
     await settle(tester);
     // 取消しても保存は止まらず、ルール整形でそのまま保存される
-    expect(find.text('保存したよ'), findsOneWidget);
+    expect(find.text('今日は終わり'), findsOneWidget);
     final fragment = state.store.sheets.single.fragments.single;
     expect(fragment.source, FragmentSource.quiet);
     expect(fragment.rawText, '買い物に行った。');

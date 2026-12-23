@@ -107,7 +107,7 @@ void main() {
     expect(find.byKey(const ValueKey('save-button')), findsOneWidget);
     await tester.tap(find.byKey(const ValueKey('save-button')));
     await settle(tester);
-    expect(find.text('保存したよ'), findsOneWidget);
+    expect(find.text('今日は終わり'), findsOneWidget);
     final fragment = state.store.sheets.single.fragments.single;
     expect(fragment.rawText, '今日は買い物に行った。それから料理を作った。');
   });

@@ -14,7 +14,7 @@ import 'package:yorunoichimai/data/journal.dart';
 import 'package:yorunoichimai/data/weather.dart';
 import 'package:yorunoichimai/services/on_device_ai.dart';
 import 'package:yorunoichimai/services/speech_service.dart';
-import 'package:yorunoichimai/ui/review_screen.dart';
+import 'package:yorunoichimai/ui/settings_screen.dart';
 
 /// FakeOnDeviceClient は lib/services/on_device_ai.dart 側の定義を使う
 /// （ホリホリの FakeOnDeviceClient が見本。画面テストと共用）。
@@ -358,7 +358,7 @@ void main() {
     });
   });
 
-  testWidgets('振り返り画面の末尾に端末AIの診断節がある', (tester) async {
+  testWidgets('設定の「文の整え方」で、状態の確認・準備・試用ができる', (tester) async {
     final store = JournalStore.inMemory();
     final state = AppState(
       store: store,
@@ -370,16 +370,11 @@ void main() {
       onDevice: backendWith(FakeOnDeviceClient()),
     );
     await tester.pumpWidget(MaterialApp(
-      home: Scaffold(
-        body: ReviewScreen(
-          sheets: store.sheets,
-          now: DateTime(2026, 12, 7, 22, 0),
-          state: state,
-        ),
-      ),
+      home: SettingsScreen(state: state),
     ));
     await tester.pump();
-    expect(find.text('端末AI'), findsOneWidget);
+    await tester.tap(find.byKey(const ValueKey('setting-formatting')));
+    await tester.pumpAndSettle();
     expect(find.byKey(const ValueKey('ai-diagnose-button')), findsOneWidget);
     expect(find.byKey(const ValueKey('ai-prepare-button')), findsOneWidget);
     expect(find.byKey(const ValueKey('ai-verify-button')), findsOneWidget);

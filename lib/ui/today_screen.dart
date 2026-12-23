@@ -10,13 +10,17 @@ import '../data/journal.dart';
 import '../services/on_device_ai.dart';
 import '../services/speech_service.dart';
 import 'kami_to_akari.dart';
+import 'sheet_view.dart';
 
 enum _Phase { idle, recording, processing, review, quiet, saved }
 
 /// 認識に失敗したときの通知文。録音中のエラー・空結果・初期化失敗の
-/// すべてで同じ文を出す（N-03：初期化失敗時もこの文で統一する）。
-const _speechFailureNotice =
-    'うまく聞き取れなかったみたい。もう一度話すか、静かモードで書くこともできます。';
+/// すべてで同じ文を出す（N-03：初期化失敗時もこの文で始める）。
+const _speechFailureNotice = 'うまく聞き取れなかったみたい。もう一度話すか、文字で書けます。';
+
+/// 音声認識そのものが使えない端末では、文字で書く入口へ案内する。
+const _speechUnavailableNotice =
+    'うまく聞き取れなかったみたい。この端末では音声認識が使えなかったので、文字で書けます。';
 
 /// 整形の結果（確認画面へ渡す形）。
 class _ProcessResult {
@@ -112,6 +116,12 @@ class _TodayScreenState extends State<TodayScreen> {
 
   /// 音声だけの記録として保存した直後か（保存完了の文面を替える。U3-06）。
   bool _savedAudioOnly = false;
+
+  /// 確認画面で、紙の上の文を直している間か。
+  bool _editing = false;
+
+  /// いま保存した1枚の日（6:00を跨いでも、話し始めた日を指す。U3-11）。
+  String _savedDayKey = '';
 
   /// 音声だけを残す録音中か（認識を併用しない経路。U3-06）。
   bool _audioOnlyMode = false;
@@ -593,6 +603,7 @@ class _TodayScreenState extends State<TodayScreen> {
     if (!mounted) return;
     setState(() {
       _savedAudioOnly = true;
+      _savedDayKey = dayKeyFor(fragment.createdAt);
       _phase = _Phase.saved;
     });
   }
@@ -710,6 +721,7 @@ class _TodayScreenState extends State<TodayScreen> {
     _reviewController.text = result.text;
     setState(() {
       _phase = _Phase.review;
+      _editing = false;
       _chips = const [];
     });
     unawaited(_loadReviewChips());
@@ -797,7 +809,11 @@ class _TodayScreenState extends State<TodayScreen> {
     _sessionAudioFileName = null;
     _speechErrorNoticePending = false;
     if (!mounted) return;
-    setState(() => _phase = _Phase.saved);
+    setState(() {
+      _savedAudioOnly = false;
+      _savedDayKey = dayKeyFor(fragment.createdAt);
+      _phase = _Phase.saved;
+    });
   }
 
   Future<void> _saveQuiet() async {
@@ -832,187 +848,193 @@ class _TodayScreenState extends State<TodayScreen> {
     _quietController.clear();
     _quietStartedAt = null;
     if (!mounted) return;
-    setState(() => _phase = _Phase.saved);
+    setState(() {
+      _savedAudioOnly = false;
+      _savedDayKey = dayKeyFor(fragment.createdAt);
+      _phase = _Phase.saved;
+    });
   }
 
   @override
   Widget build(BuildContext context) {
     final night = _app.isNight();
-    return AnimatedContainer(
-      // 動きを減らす設定のときは地の切替も即時にする（M-07）。
-      duration: MediaQuery.of(context).disableAnimations
-          ? Duration.zero
-          : const Duration(milliseconds: 400),
-      // 地は和紙（夜は夜の紙）。紙目はその上にごく薄く敷く。
-      color: night ? YorunoColors.nightPaper : YorunoColors.washi,
-      child: Stack(
-        children: [
-          Positioned.fill(
-            child: CustomPaint(painter: PaperGrainPainter(night: night)),
-          ),
-          SafeArea(
-            child: Padding(
-              padding: const EdgeInsets.fromLTRB(20, 16, 20, 16),
-              child: switch (_phase) {
-                _Phase.idle => _buildIdle(context, night),
-                _Phase.recording => _buildRecording(context, night),
-                _Phase.processing => _buildProcessing(context, night),
-                _Phase.review => _buildReview(context, night),
-                _Phase.quiet => _buildQuiet(context, night),
-                _Phase.saved => _buildSaved(context, night),
-              },
-            ),
-          ),
-        ],
+    // 話す→確かめる→保存するは、ずっと同じ紙の上で進む。
+    // 変わるのは紙の上の中身だけで、紙そのものは動かさない。
+    return Padding(
+      padding: const EdgeInsets.all(YorunoSpace.m),
+      child: PaperCard(
+        lit: switch (_phase) {
+          _Phase.idle || _Phase.recording || _Phase.processing => true,
+          _Phase.review || _Phase.quiet || _Phase.saved => false,
+        },
+        child: switch (_phase) {
+          _Phase.idle => _buildIdle(context, night),
+          _Phase.recording => _buildRecording(context),
+          _Phase.processing => _buildProcessing(context),
+          _Phase.review => _buildReview(context),
+          _Phase.quiet => _buildQuiet(context),
+          _Phase.saved => _buildSaved(context, night),
+        },
       ),
     );
   }
 
+  /// 紙の頭の日付。話し始めた後は、その日の1枚の日付を出す（U3-11）。
+  String _dateLabel([DateTime? at]) =>
+      formatPaperDate(journalDayFor(at ?? _app.clock()));
+
+  /// 紙の見出し（アプリの言葉）。
+  Widget _heading(BuildContext context, String text) => Text(
+        text,
+        style: Theme.of(context)
+            .textTheme
+            .headlineSmall
+            ?.copyWith(fontWeight: FontWeight.bold),
+      );
+
   Widget _buildIdle(BuildContext context, bool night) {
     final theme = Theme.of(context);
-    // 文字は墨一色（夜は暖かい紙白）。階層は大きさと太さだけ。
-    final ink = theme.colorScheme.onSurface;
+    final small = theme.textTheme.bodySmall;
     final yesterdayKey =
         dayKeyOf(journalDayFor(_app.clock()).subtract(const Duration(days: 1)));
     final hasYesterday = _app.store.sheetFor(yesterdayKey) != null;
-    return SingleChildScrollView(
+    // 上に言葉、下に灯り。紙に収まらない小さな画面では全体を送れる。
+    return LayoutBuilder(
+      builder: (context, box) => SingleChildScrollView(
+        child: ConstrainedBox(
+          constraints: BoxConstraints(minHeight: box.maxHeight),
+          child: Column(
+            mainAxisAlignment: MainAxisAlignment.spaceBetween,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  PaperHead(
+                    date: _dateLabel(),
+                    trailing: IconButton(
+                      key: const ValueKey('night-toggle'),
+                      tooltip: night ? '昼の明るさに戻す' : '夜の明るさにする',
+                      onPressed: () => _app.setManualNight(!night),
+                      icon: Icon(night
+                          ? Icons.wb_sunny_outlined
+                          : Icons.nightlight_outlined),
+                    ),
+                  ),
+                  const SizedBox(height: YorunoSpace.m),
+                  _heading(context, night ? '今日を終わらせる' : '今日のことを、声で'),
+                  // 昼の補助は「文脈チップ＋昨日の1枚への入口」だけ（I-09）。
+                  // 夜はチップも最小限にし、導線を録音に絞る（I-03）。
+                  if (!night && _idleChips.isNotEmpty) ...[
+                    const SizedBox(height: YorunoSpace.m),
+                    ContextChips(
+                      key: const ValueKey('today-chips'),
+                      chips: _idleChips,
+                    ),
+                  ],
+                  // 端末適応が発動したら、一度だけ小さく知らせる（R-02）。
+                  // 設定で戻したら、表示もその場で消える（R2-01）。
+                  if (_showParallelAudioNote && !_app.store.parallelAudioOk) ...[
+                    const SizedBox(height: YorunoSpace.m),
+                    Text(
+                      'この端末では、聞き取りと声の録音を同時にできませんでした。次からは聞き取りを優先します。「設定」から戻せます。',
+                      key: const ValueKey('parallel-audio-off-note'),
+                      style: small,
+                    ),
+                  ],
+                  if (_notice != null) ...[
+                    const SizedBox(height: YorunoSpace.m),
+                    _noticeBlock(context),
+                  ],
+                ],
+              ),
+              const SizedBox(height: YorunoSpace.l),
+              Column(
+                children: [
+                  // 録音ボタンは提灯の灯り。画面で光るのはここだけ。
+                  LanternRecordButton(onTap: _startRecording),
+                  const SizedBox(height: YorunoSpace.m),
+                  // 初回だけ、マイク許可の前に一文を挟む（U3-15）。
+                  if (!_app.store.micIntroShown)
+                    Text(
+                      'はじめに、マイクの許可を聞かれます。',
+                      key: const ValueKey('mic-intro'),
+                      textAlign: TextAlign.center,
+                      style: small,
+                    ),
+                  // 文を整える準備ができる間、初回だけ小さく知らせる（U3-05）。
+                  if (_showAiPrepareHint)
+                    Text(
+                      '「設定」の「文の整え方」で、より自然に整える準備ができます。',
+                      key: const ValueKey('ai-prepare-hint'),
+                      textAlign: TextAlign.center,
+                      style: small,
+                    ),
+                  TextButton.icon(
+                    key: const ValueKey('quiet-button'),
+                    onPressed: () => setState(() {
+                      _notice = null;
+                      _showAudioFallback = false;
+                      _quietStartedAt = _app.clock();
+                      _phase = _Phase.quiet;
+                    }),
+                    icon: const Icon(Icons.edit_outlined),
+                    label: const Text('文字で書く'),
+                  ),
+                  if (!night && hasYesterday)
+                    TextButton.icon(
+                      key: const ValueKey('yesterday-button'),
+                      onPressed: () => widget.onOpenSheet(yesterdayKey),
+                      icon: const Icon(Icons.article_outlined),
+                      label: const Text('昨日の1枚'),
+                    ),
+                ],
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
+  /// 聞き取れなかったときの知らせ。次にできることまで、ひとまとまりで出す。
+  Widget _noticeBlock(BuildContext context) {
+    final theme = Theme.of(context);
+    return Container(
+      key: const ValueKey('speech-notice'),
+      width: double.infinity,
+      padding: const EdgeInsets.all(YorunoSpace.m),
+      decoration: BoxDecoration(
+        color: theme.colorScheme.errorContainer,
+        borderRadius: yorunoRadius,
+      ),
       child: Column(
-      children: [
-        Row(
-          mainAxisAlignment: MainAxisAlignment.end,
-          children: [
-            TextButton.icon(
-              key: const ValueKey('night-toggle'),
-              onPressed: () => _app.setManualNight(!night),
-              icon: Icon(night ? Icons.wb_sunny_outlined : Icons.nightlight_round,
-                  color: ink),
-              label: Text(night ? '昼仕様に戻す' : '夜仕様にする', style: TextStyle(color: ink)),
-            ),
-          ],
-        ),
-        const SizedBox(height: 20),
-        Text(
-          night ? '今日を終わらせる' : '今日のことを、声で',
-          style: theme.textTheme.titleLarge?.copyWith(color: ink),
-        ),
-        // 夜は「今日を終わらせる」の一言だけ。副文は昼だけ出す（M-10）。
-        if (!night) ...[
-          const SizedBox(height: 8),
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
           Text(
-            '書かなくていい。話せば今日は終わる',
-            style: theme.textTheme.bodyMedium?.copyWith(color: ink.withValues(alpha: 0.75)),
-          ),
-        ],
-        const SizedBox(height: 24),
-        // 録音ボタンは提灯の灯り。画面で光るのはここだけ。
-        LanternRecordButton(onTap: _startRecording),
-        // 初回だけ、マイク許可の前に一文を挟む（U3-15）。
-        if (!_app.store.micIntroShown) ...[
-          const SizedBox(height: 6),
-          Text(
-            'はじめてのときは、マイクの許可を聞かれます。',
-            key: const ValueKey('mic-intro'),
-            textAlign: TextAlign.center,
-            style: theme.textTheme.bodySmall?.copyWith(color: ink),
-          ),
-        ],
-        // 端末AIの準備ができる間、初回だけ小さく知らせる（U3-05）。
-        if (_showAiPrepareHint) ...[
-          const SizedBox(height: 12),
-          Text(
-            '端末AIの準備ができます（振り返りの「端末AI」から）。',
-            key: const ValueKey('ai-prepare-hint'),
-            textAlign: TextAlign.center,
-            style: theme.textTheme.bodySmall?.copyWith(color: ink),
-          ),
-        ],
-        // 端末適応が発動したら、一度だけ小さく知らせる（R-02）。
-        // 戻す手段は振り返りの設定節にあることを添える。
-        // 設定節から同時録音に戻したら、表示もその場で消える（R2-01）。
-        if (_showParallelAudioNote && !_app.store.parallelAudioOk) ...[
-          const SizedBox(height: 12),
-          Text(
-            'この端末では、聞き取りと声の同時録音がうまくいかなかったので、次からは聞き取りを優先します。振り返りの「設定」から、同時録音に戻せます。',
-            key: const ValueKey('parallel-audio-off-note'),
-            textAlign: TextAlign.center,
-            style: theme.textTheme.bodySmall?.copyWith(color: ink),
-          ),
-        ],
-        if (_speechUnavailable) ...[
-          const SizedBox(height: 20),
-          Text(
-            'この端末では音声認識が使えなかったので、文字で書く入口を用意しています。',
-            textAlign: TextAlign.center,
-            style: theme.textTheme.bodyMedium?.copyWith(color: ink),
-          ),
-        ],
-        if (_notice != null) ...[
-          const SizedBox(height: 20),
-          Container(
-            key: const ValueKey('speech-notice'),
-            padding: const EdgeInsets.all(14),
-            decoration: BoxDecoration(
-              color: theme.colorScheme.errorContainer,
-              // 角丸はアプリの言語（4px）に揃える（M-03）。
-              borderRadius: BorderRadius.circular(4),
-            ),
-            child: Text(
-              _notice!,
-              textAlign: TextAlign.center,
-              style: theme.textTheme.bodyMedium,
-            ),
+            _speechUnavailable ? _speechUnavailableNotice : _notice!,
+            style: theme.textTheme.bodyMedium,
           ),
           // 許可し直す方法への案内（U3-15：復帰導線）。
           if (_showPermissionHint) ...[
-            const SizedBox(height: 10),
+            const SizedBox(height: YorunoSpace.s),
             Text(
-              'マイクの許可が必要なときは、端末の設定 → アプリ → よるの1まい → 権限 から許可できます。',
+              'マイクの許可は、端末の設定 → アプリ → よるの1まい → 権限 から変えられます。',
               key: const ValueKey('permission-hint'),
-              textAlign: TextAlign.center,
-              style: theme.textTheme.bodySmall?.copyWith(color: ink),
+              style: theme.textTheme.bodySmall,
             ),
           ],
           // 聞き取りができなかった夜に、声だけでも残す導線（U3-06）。
           if (_showAudioFallback) ...[
-            const SizedBox(height: 12),
+            const SizedBox(height: YorunoSpace.s),
             OutlinedButton.icon(
               key: const ValueKey('audio-fallback-button'),
               onPressed: _startAudioOnlyRecording,
-              icon: Icon(Icons.mic_outlined, color: ink),
-              label: Text('音声だけでも残す', style: TextStyle(color: ink)),
+              icon: const Icon(Icons.mic_outlined),
+              label: const Text('声だけ残す'),
             ),
           ],
         ],
-        const SizedBox(height: 24),
-        TextButton.icon(
-          key: const ValueKey('quiet-button'),
-          onPressed: () => setState(() {
-            _notice = null;
-            _showAudioFallback = false;
-            _quietStartedAt = _app.clock();
-            _phase = _Phase.quiet;
-          }),
-          icon: Icon(Icons.edit_outlined, color: ink),
-          label: Text('静かモード（文字で書く）', style: TextStyle(color: ink)),
-        ),
-        // 昼の補助は「文脈チップ＋昨日の1枚への入口」だけ（I-09）。
-        // 夜はチップも最小限にし、導線を録音に絞る（I-03）。
-        if (!night && _idleChips.isNotEmpty) ...[
-          const SizedBox(height: 16),
-          // 出典はチップと同格にせず、小さな注記へ弱める（M-04）。
-          ContextChips(
-            key: const ValueKey('today-chips'),
-            chips: _idleChips,
-            centered: true,
-          ),
-        ],
-        if (!night && hasYesterday)
-          TextButton(
-            key: const ValueKey('yesterday-button'),
-            onPressed: () => widget.onOpenSheet(yesterdayKey),
-            child: const Text('昨日の1枚'),
-          ),
-      ],
       ),
     );
   }
@@ -1024,88 +1046,83 @@ class _TodayScreenState extends State<TodayScreen> {
     return _app.clock().difference(at) < const Duration(seconds: 4);
   }
 
-  Widget _buildRecording(BuildContext context, bool night) {
+  Widget _buildRecording(BuildContext context) {
     final theme = Theme.of(context);
-    final ink = theme.colorScheme.onSurface;
+    final small = theme.textTheme.bodySmall;
     final earlyCancel = _elapsedSeconds < 10;
+    final time =
+        '${_elapsedSeconds ~/ 60}:${(_elapsedSeconds % 60).toString().padLeft(2, '0')}';
+    final waiting = _audioOnlyMode || _liveText.isEmpty;
     return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        const SizedBox(height: 24),
-        Row(
-          mainAxisAlignment: MainAxisAlignment.center,
-          children: [
-            Icon(Icons.fiber_manual_record, color: theme.colorScheme.primary, size: 16),
-            const SizedBox(width: 8),
-            Text(
-              _audioOnlyMode
-                  ? '声だけを残しています $_elapsedSeconds秒'
-                  : '聞き取り中 $_elapsedSeconds秒',
-              style: theme.textTheme.titleMedium?.copyWith(color: ink),
+        PaperHead(
+          date: _dateLabel(_startedAt),
+          trailing: Text(time, style: theme.textTheme.bodyLarge),
+        ),
+        const SizedBox(height: YorunoSpace.m),
+        // 話した言葉が、その場で紙に書かれていく。
+        // 長くなっても、いま話している最後の行が見えるように下から積む。
+        Expanded(
+          child: LayoutBuilder(
+            builder: (context, box) => SingleChildScrollView(
+              reverse: true,
+              child: Container(
+                constraints: BoxConstraints(minHeight: box.maxHeight),
+                alignment: Alignment.topLeft,
+                child: Text(
+                  _audioOnlyMode
+                      ? '声だけを残しています'
+                      : (_liveText.isEmpty ? '話してみて' : _liveText),
+                  style: handStyle(context, size: 22, quiet: waiting),
+                ),
+              ),
             ),
-          ],
+          ),
         ),
         // 継ぎ目と上限の予告は、静けさを壊さない小ささで（U3-13）。
-        if (!_audioOnlyMode && _justRestarted) ...[
-          const SizedBox(height: 6),
+        if (!_audioOnlyMode && _justRestarted)
           Text(
             '聞き取りを続けています',
             key: const ValueKey('restart-note'),
-            style: theme.textTheme.bodySmall?.copyWith(color: ink),
+            textAlign: TextAlign.center,
+            style: small,
           ),
-        ],
-        if (_elapsedSeconds >= 150) ...[
-          const SizedBox(height: 6),
+        if (_elapsedSeconds >= 150)
           Text(
-            'まもなく3分です。話し終えたら「止める」を押してね',
+            'まもなく3分です',
             key: const ValueKey('cap-note'),
-            style: theme.textTheme.bodySmall?.copyWith(color: ink),
+            textAlign: TextAlign.center,
+            style: small,
           ),
-        ],
-        const SizedBox(height: 24),
-        // 録音中は灯りがゆっくり明滅する（呼吸に近い弱い鼓動）。
-        const LanternRecordButton(onTap: null, recording: true, size: 128, label: null),
-        const SizedBox(height: 24),
-        Expanded(
-          child: SingleChildScrollView(
-            child: Text(
-              _audioOnlyMode
-                  ? '声だけを残しています。話し終えたら「止める」を押してね。'
-                  : (_liveText.isEmpty ? '話してみて' : _liveText),
-              style: theme.textTheme.bodyLarge?.copyWith(color: ink),
-            ),
+        const SizedBox(height: YorunoSpace.l),
+        // 灯りがゆっくり明滅する（呼吸に近い弱い鼓動）。押すと止まる。
+        Center(
+          child: LanternRecordButton(
+            tapKey: const ValueKey('stop-button'),
+            onTap: _stopRecording,
+            recording: true,
+            size: 128,
+            icon: Icons.stop_rounded,
+            label: '止める',
           ),
         ),
-        if (earlyCancel) ...[
-          SizedBox(
-            width: double.infinity,
-            height: 64,
-            child: OutlinedButton(
-              key: const ValueKey('cancel-button'),
-              onPressed: _cancelRecording,
-              // 括弧書きは開発側の都合の説明なので出さない（M-11）。大きさは変えない。
-              child: const Text('やめる', style: TextStyle(fontSize: 18)),
-            ),
-          ),
-          const SizedBox(height: 12),
-        ],
-        SizedBox(
-          width: double.infinity,
-          height: 64,
-          child: FilledButton(
-            key: const ValueKey('stop-button'),
-            onPressed: _stopRecording,
-            child: const Text('止める', style: TextStyle(fontSize: 20)),
-          ),
-        ),
-        if (!earlyCancel) ...[
-          const SizedBox(height: 8),
+        const SizedBox(height: YorunoSpace.l),
+        // 間違えて始めたときのために、はじめの10秒だけ大きく出す。
+        if (earlyCancel)
+          OutlinedButton(
+            key: const ValueKey('cancel-button'),
+            style: OutlinedButton.styleFrom(minimumSize: const Size(64, 56)),
+            onPressed: _cancelRecording,
+            child: const Text('やめる'),
+          )
+        else
           TextButton(
             key: const ValueKey('cancel-button-late'),
+            style: TextButton.styleFrom(minimumSize: const Size(48, 56)),
             onPressed: _cancelRecording,
             child: const Text('やめる'),
           ),
-        ],
-        const SizedBox(height: 8),
       ],
     );
   }
@@ -1113,48 +1130,70 @@ class _TodayScreenState extends State<TodayScreen> {
   /// 整形中。端末AI→検証ゲート→ルール整形のパイプラインが走っている間。
   /// どの経路で整えたかは画面に出さない（内部記録だけに残す）。
   /// 原文は先行保存済みで、ここでアプリを閉じても消えない（U3-04）。
-  /// 待たずに先へ進む取消も置く（音声＝確認へ／静かモード＝保存へ。R-03）。
-  Widget _buildProcessing(BuildContext context, bool night) {
+  /// 待たずに先へ進む取消も置く（音声＝確認へ／文字＝保存へ。R-03）。
+  Widget _buildProcessing(BuildContext context) {
     final theme = Theme.of(context);
-    final ink = theme.colorScheme.onSurface;
-    // 静かモードには確認画面がなく、取消しても保存は止まらない
+    // 文字で書いたときは確認画面がなく、取消しても保存は止まらない
     // （ルール整形でそのまま保存される）。文言を実態に合わせる（R-03）。
     final quiet = _processingSource == FragmentSource.quiet;
+    final draft = _app.store.pendingDraft;
     return Column(
-      mainAxisAlignment: MainAxisAlignment.center,
+      crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        const LanternRecordButton(onTap: null, recording: true, size: 128, label: null),
-        const SizedBox(height: 24),
+        PaperHead(date: _dateLabel(draft?.startedAt)),
+        const SizedBox(height: YorunoSpace.m),
+        // 話した言葉は紙に残したまま、整うのを待つ。
+        Expanded(
+          child: SingleChildScrollView(
+            child: Align(
+              alignment: Alignment.topLeft,
+              child: Text(
+                draft?.rawText ?? '',
+                style: handStyle(context, size: 22, quiet: true),
+              ),
+            ),
+          ),
+        ),
+        const SizedBox(height: YorunoSpace.l),
+        const Center(
+          child: LanternRecordButton(
+            onTap: null,
+            recording: true,
+            size: 128,
+            label: null,
+            icon: null,
+            semanticsLabel: '整えているところ',
+          ),
+        ),
+        const SizedBox(height: YorunoSpace.l),
         Text(
           '整えているところ…',
           key: const ValueKey('processing-label'),
-          style: theme.textTheme.titleMedium?.copyWith(color: ink),
+          textAlign: TextAlign.center,
+          style: theme.textTheme.bodyLarge,
         ),
-        const SizedBox(height: 8),
-        Text(
-          _processingCancelled
-              ? (quiet
-                  ? 'いつもの整え方で、そのまま保存します'
-                  : 'いつもの整え方で、確認へ進みます')
-              : '$_processElapsed秒',
-          key: const ValueKey('processing-elapsed'),
-          style: theme.textTheme.bodySmall?.copyWith(color: ink),
-        ),
-        const SizedBox(height: 16),
-        if (!_processingCancelled)
-          TextButton(
-            key: const ValueKey('processing-cancel'),
-            onPressed: _cancelProcessing,
-            child: Text(quiet ? '待たずに保存する' : '待たずに確認へ進む'),
+        // 長引いたときだけ、待った秒数を見せる。
+        if (_processElapsed >= 3)
+          Text(
+            '$_processElapsed秒',
+            key: const ValueKey('processing-elapsed'),
+            textAlign: TextAlign.center,
+            style: theme.textTheme.bodySmall,
           ),
+        SizedBox(
+          height: 56,
+          child: _processingCancelled
+              ? null
+              : TextButton(
+                  key: const ValueKey('processing-cancel'),
+                  onPressed: _cancelProcessing,
+                  child: Text(quiet ? '待たずに保存する' : '待たずに確認へ進む'),
+                ),
+        ),
       ],
     );
   }
 
-  /// 確認画面。主役は「要約」と「これで保存」。
-  /// 編集は任意の折りたたみに下げ、体験の中心を「話す→保存」に戻す（I-05）。
-  /// 要約の表示は、保存後の「1枚」と同一経路（DaySheet.summaryLines）で
-  /// 描く（U3-01：確認で見た要約がそのまま保存される）。
   /// 確認画面のプレビュー用シート（R-01）。
   /// その日の既存断片＋いま確認中の断片で、保存後の実シートと
   /// 同じ組み立てにする。新しい断片だけで仮組みすると、要約の
@@ -1169,177 +1208,189 @@ class _TodayScreenState extends State<TodayScreen> {
     return DaySheet(dayKey: key, fragments: fragments);
   }
 
-  Widget _buildReview(BuildContext context, bool night) {
+  /// 確認画面。主役は紙に残る言葉と「これで保存」。
+  /// 直すのは任意なので、紙の右上に小さく置く（I-05）。
+  /// 題と要約は、保存後の「1枚」と同一経路（DaySheet.summaryLines）で
+  /// 描く（U3-01：確認で見たものがそのまま保存される）。
+  Widget _buildReview(BuildContext context) {
     final theme = Theme.of(context);
-    final ink = theme.colorScheme.onSurface;
     final preview = _buildReviewFragment(id: 'preview');
-    final summary = preview == null
-        ? const <SheetSummaryLine>[]
-        : _previewSheetFor(preview).summaryLines();
-    return SingleChildScrollView(
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Text('今日の1枚（下書き）', style: theme.textTheme.titleLarge?.copyWith(color: ink)),
-          // 認識エラーで進んできた場合は、その旨を添える（U3-02）。
-          if (_speechErrorNoticePending) ...[
-            const SizedBox(height: 8),
-            Text(
-              '途中で聞き取りが止まったけれど、話した分は残したよ。',
-              key: const ValueKey('review-error-note'),
-              style: theme.textTheme.bodyMedium?.copyWith(color: ink),
-            ),
-          ],
-          const SizedBox(height: 12),
-          Text('要約（発話からの抽出）', style: theme.textTheme.titleMedium?.copyWith(color: ink)),
-          const SizedBox(height: 6),
-          if (summary.isEmpty)
-            Text('（要約できる文がありませんでした）', style: TextStyle(color: ink))
-          else
-            for (final line in summary)
-              Padding(
-                padding: const EdgeInsets.symmetric(vertical: 3),
-                child: Text('・${line.text}',
-                    style: theme.textTheme.bodyLarge?.copyWith(color: ink)),
-              ),
-          if (_chips.isNotEmpty) ...[
-            const SizedBox(height: 12),
-            ContextChips(chips: _chips),
-          ],
-          const SizedBox(height: 20),
-          SizedBox(
-            width: double.infinity,
-            height: 60,
-            child: FilledButton(
-              key: const ValueKey('save-button'),
-              onPressed: _saveReview,
-              child: const Text('これで保存', style: TextStyle(fontSize: 19)),
-            ),
-          ),
-          const SizedBox(height: 8),
-          Text(
-            '原文はそのまま残ります。直した場合は、整えた本文として別に残します。',
-            style: theme.textTheme.bodySmall?.copyWith(color: ink),
-          ),
-          const SizedBox(height: 12),
-          Material(
-            type: MaterialType.transparency,
-            child: ExpansionTile(
+    final sheet = preview == null ? null : _previewSheetFor(preview);
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        PaperHead(
+          date: _dateLabel(_startedAt),
+          trailing: TextButton.icon(
             key: const ValueKey('edit-toggle'),
-            title: Text('文を直す（任意）', style: TextStyle(color: ink)),
-            children: [
-              TextField(
-                key: const ValueKey('review-field'),
-                controller: _reviewController,
-                maxLines: 6,
-                onChanged: (_) => setState(() {}),
-                decoration: const InputDecoration(border: OutlineInputBorder()),
-                style: TextStyle(color: ink),
-              ),
-              const SizedBox(height: 8),
-            ],
-            ),
+            onPressed: () => setState(() => _editing = !_editing),
+            icon: Icon(_editing ? Icons.check : Icons.edit_outlined),
+            label: Text(_editing ? 'できた' : '直す'),
           ),
-          Center(
-            child: TextButton(
-              onPressed: () async {
-                // 保存しない＝下書きも破棄する（先行保存は保存の代わりではない）。
-                _app.store.pendingDraft = null;
-                await _app.store.save();
-                await _cancelMetrics();
-                if (!mounted) return;
-                setState(() => _phase = _Phase.idle);
-              },
-              child: const Text('保存しない'),
-            ),
-          ),
-        ],
-      ),
+        ),
+        const SizedBox(height: YorunoSpace.m),
+        Expanded(
+          child: _editing
+              ? _paperField(
+                  context,
+                  key: const ValueKey('review-field'),
+                  controller: _reviewController,
+                )
+              : ListView(
+                  children: [
+                    // 認識エラーで進んできた場合は、その旨を添える（U3-02）。
+                    if (_speechErrorNoticePending) ...[
+                      Text(
+                        '途中で聞き取りが止まったけれど、話した分は残したよ。',
+                        key: const ValueKey('review-error-note'),
+                        style: theme.textTheme.bodyMedium,
+                      ),
+                      const SizedBox(height: YorunoSpace.m),
+                    ],
+                    if (sheet != null) SheetWords(sheet: sheet),
+                    if (_chips.isNotEmpty) ...[
+                      const SizedBox(height: YorunoSpace.l),
+                      ContextChips(chips: _chips, fetchedAt: _chipsFetchedAt),
+                    ],
+                  ],
+                ),
+        ),
+        const SizedBox(height: YorunoSpace.m),
+        FilledButton(
+          key: const ValueKey('save-button'),
+          onPressed: _saveReview,
+          child: const Text('これで保存'),
+        ),
+        TextButton(
+          onPressed: () async {
+            // 保存しない＝下書きも破棄する（先行保存は保存の代わりではない）。
+            _app.store.pendingDraft = null;
+            await _app.store.save();
+            await _cancelMetrics();
+            if (!mounted) return;
+            setState(() => _phase = _Phase.idle);
+          },
+          child: const Text('保存しない'),
+        ),
+      ],
     );
   }
 
-  Widget _buildQuiet(BuildContext context, bool night) {
-    final theme = Theme.of(context);
-    final ink = theme.colorScheme.onSurface;
+  /// 紙に直接書く欄。枠は置かない。
+  Widget _paperField(
+    BuildContext context, {
+    required Key key,
+    required TextEditingController controller,
+  }) {
+    return TextField(
+      key: key,
+      controller: controller,
+      maxLines: null,
+      expands: true,
+      autofocus: true,
+      textAlignVertical: TextAlignVertical.top,
+      decoration: InputDecoration(
+        border: InputBorder.none,
+        contentPadding: EdgeInsets.zero,
+        hintText: '今日のこと',
+        hintStyle: handStyle(context, quiet: true),
+      ),
+      style: handStyle(context),
+    );
+  }
+
+  Widget _buildQuiet(BuildContext context) {
     return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
+      crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        Text('静かモード', style: theme.textTheme.titleLarge?.copyWith(color: ink)),
-        const SizedBox(height: 8),
-        Text('声を出せない夜のための入口です。書いた内容も同じ「1枚」に入ります。',
-            style: theme.textTheme.bodySmall?.copyWith(color: ink)),
-        const SizedBox(height: 12),
+        PaperHead(date: _dateLabel(_quietStartedAt)),
+        const SizedBox(height: YorunoSpace.m),
         Expanded(
-          child: TextField(
+          child: _paperField(
+            context,
             key: const ValueKey('quiet-field'),
             controller: _quietController,
-            maxLines: null,
-            expands: true,
-            autofocus: true,
-            textAlignVertical: TextAlignVertical.top,
-            decoration: const InputDecoration(
-              border: OutlineInputBorder(),
-              hintText: '今日のこと',
-            ),
-            style: TextStyle(color: ink),
           ),
         ),
-        const SizedBox(height: 14),
-        SizedBox(
-          width: double.infinity,
-          height: 60,
-          child: FilledButton(
-            key: const ValueKey('quiet-save-button'),
-            onPressed: _saveQuiet,
-            child: const Text('保存', style: TextStyle(fontSize: 19)),
-          ),
+        const SizedBox(height: YorunoSpace.m),
+        FilledButton(
+          key: const ValueKey('quiet-save-button'),
+          onPressed: _saveQuiet,
+          child: const Text('これで保存'),
         ),
-        Center(
-          child: TextButton(
-            onPressed: () => setState(() => _phase = _Phase.idle),
-            child: const Text('戻る'),
-          ),
+        TextButton(
+          onPressed: () => setState(() => _phase = _Phase.idle),
+          child: const Text('戻る'),
         ),
       ],
     );
   }
 
+  /// 保存した。書いた1枚にハンコが押されて、今日が終わる。
   Widget _buildSaved(BuildContext context, bool night) {
     final theme = Theme.of(context);
-    final ink = theme.colorScheme.onSurface;
-    final todayKey = dayKeyFor(_app.clock());
-    return Column(
-      mainAxisAlignment: MainAxisAlignment.center,
-      children: [
-        Icon(Icons.check_circle_outline, size: 72, color: theme.colorScheme.primary),
-        const SizedBox(height: 16),
-        Text(
-          _savedAudioOnly ? '声を残したよ' : '保存したよ',
-          style: theme.textTheme.headlineSmall?.copyWith(color: ink),
-        ),
-        const SizedBox(height: 8),
-        Text(
-          _savedAudioOnly
-              ? '聞き取りはできなかったけれど、声は「今日の1枚」に残っています。'
-              : '今日は終わり。また明日。',
-          textAlign: TextAlign.center,
-          style: theme.textTheme.bodyMedium?.copyWith(color: ink),
-        ),
-        // 夜は「保存したら、それ以上何も開かずに終わる」。
-        // 1枚への入口も、今日の画面へ戻るボタンも、夜は出さない（I-03／M-14）。
-        // 移動が要るときは下部ナビが常にあるので、行き止まりにはならない。
-        if (!night) ...[
-          const SizedBox(height: 24),
-          TextButton(
-            onPressed: () => widget.onOpenSheet(todayKey),
-            child: const Text('今日の1枚を見る'),
+    final sheet = _app.store.sheetFor(_savedDayKey);
+    return LayoutBuilder(
+      builder: (context, box) => SingleChildScrollView(
+        child: ConstrainedBox(
+          constraints: BoxConstraints(minHeight: box.maxHeight),
+          child: Column(
+            mainAxisAlignment: MainAxisAlignment.spaceBetween,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  PaperHead(date: formatPaperDate(DateTime.parse(_savedDayKey))),
+                  const SizedBox(height: YorunoSpace.m),
+                  if (sheet != null)
+                    Text(sheet.title, style: handStyle(context, size: 28)),
+                ],
+              ),
+              Padding(
+                padding: const EdgeInsets.symmetric(vertical: YorunoSpace.l),
+                child: Column(
+                  children: [
+                    const Hanko(stamp: true),
+                    const SizedBox(height: YorunoSpace.l),
+                    Semantics(
+                      liveRegion: true,
+                      child: _heading(
+                          context, _savedAudioOnly ? '声を残したよ' : '今日は終わり'),
+                    ),
+                    const SizedBox(height: YorunoSpace.s),
+                    Text(
+                      _savedAudioOnly
+                          ? '聞き取れなかったけれど、声は今日の1枚で聞けます。'
+                          : 'また明日。',
+                      textAlign: TextAlign.center,
+                      style: theme.textTheme.bodyLarge
+                          ?.copyWith(color: quietInk(context)),
+                    ),
+                  ],
+                ),
+              ),
+              // 夜は「保存したら、それ以上何も開かずに終わる」。
+              // 1枚への入口も、今日の画面へ戻るボタンも、夜は出さない（I-03／M-14）。
+              // 移動が要るときは下部ナビが常にあるので、行き止まりにはならない。
+              Column(
+                children: [
+                  if (!night) ...[
+                    TextButton(
+                      onPressed: () => widget.onOpenSheet(_savedDayKey),
+                      child: const Text('今日の1枚を見る'),
+                    ),
+                    TextButton(
+                      onPressed: () => setState(() => _phase = _Phase.idle),
+                      child: const Text('今日の画面に戻る'),
+                    ),
+                  ],
+                ],
+              ),
+            ],
           ),
-          TextButton(
-            onPressed: () => setState(() => _phase = _Phase.idle),
-            child: const Text('今日の画面に戻る'),
-          ),
-        ],
-      ],
+        ),
+      ),
     );
   }
 }
