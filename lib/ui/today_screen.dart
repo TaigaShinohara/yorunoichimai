@@ -21,7 +21,7 @@ const _speechFailureNotice = 'うまく聞き取れなかったみたい。も�
 
 /// 音声認識そのものが使えない端末では、文字で書く入口へ案内する。
 const _speechUnavailableNotice =
-    'うまく聞き取れなかったみたい。この端末では音声認識が使えなかったので、文字で書けます。';
+    'うまく聞き取れなかったみたい。この端末では聞き取りが使えなかったので、文字で書けます。';
 
 /// 整形の結果（確認画面へ渡す形）。
 class _ProcessResult {
@@ -917,9 +917,8 @@ class _TodayScreenState extends State<TodayScreen> {
                       key: const ValueKey('night-toggle'),
                       tooltip: night ? '昼の明るさに戻す' : '夜の明るさにする',
                       onPressed: () => _app.setManualNight(!night),
-                      icon: Icon(night
-                          ? Icons.wb_sunny_outlined
-                          : Icons.nightlight_outlined),
+                      // 月や太陽は使わず、灯りの絵だけで示す。
+                      icon: Icon(night ? Icons.light : Icons.light_outlined),
                     ),
                   ),
                   const SizedBox(height: YorunoSpace.m),
@@ -1077,7 +1076,11 @@ class _TodayScreenState extends State<TodayScreen> {
                   _audioOnlyMode
                       ? '声だけを残しています'
                       : (_liveText.isEmpty ? '話してみて' : _liveText),
-                  style: handStyle(context, size: 22, quiet: waiting),
+                  // 案内はアプリの言葉、話した文は自分の言葉。
+                  style: waiting
+                      ? theme.textTheme.titleLarge
+                          ?.copyWith(color: quietInk(context))
+                      : handStyle(context, size: 22),
                 ),
               ),
             ),
@@ -1111,18 +1114,16 @@ class _TodayScreenState extends State<TodayScreen> {
           ),
         ),
         const SizedBox(height: YorunoSpace.l),
-        // 間違えて始めたときのために、はじめの10秒だけ大きく出す。
+        // 間違えて始めたときのために、はじめの10秒だけ枠を付ける。
         if (earlyCancel)
           OutlinedButton(
             key: const ValueKey('cancel-button'),
-            style: OutlinedButton.styleFrom(minimumSize: const Size(64, 56)),
             onPressed: _cancelRecording,
             child: const Text('やめる'),
           )
         else
           TextButton(
             key: const ValueKey('cancel-button-late'),
-            style: TextButton.styleFrom(minimumSize: const Size(48, 56)),
             onPressed: _cancelRecording,
             child: const Text('やめる'),
           ),
@@ -1184,7 +1185,7 @@ class _TodayScreenState extends State<TodayScreen> {
             style: theme.textTheme.bodySmall,
           ),
         SizedBox(
-          height: 56,
+          height: 48,
           child: _processingCancelled
               ? null
               : TextButton(
@@ -1296,7 +1297,10 @@ class _TodayScreenState extends State<TodayScreen> {
         border: InputBorder.none,
         contentPadding: EdgeInsets.zero,
         hintText: '今日のこと',
-        hintStyle: handStyle(context, quiet: true),
+        hintStyle: Theme.of(context)
+            .textTheme
+            .titleLarge
+            ?.copyWith(fontSize: 20, color: quietInk(context)),
       ),
       style: handStyle(context),
     );

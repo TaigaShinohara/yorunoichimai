@@ -185,7 +185,7 @@ class SettingsScreen extends StatelessWidget {
   }
 }
 
-/// 文の整え方。端末の中のAIの状態と、準備・確認・整え直し。
+/// 文の整え方。整える機能の状態と、準備・確認・整え直し。
 class FormattingScreen extends StatefulWidget {
   const FormattingScreen({super.key, required this.state});
 
@@ -198,6 +198,10 @@ class FormattingScreen extends StatefulWidget {
 class _FormattingScreenState extends State<FormattingScreen> {
   bool _busy = false;
   String? _message;
+
+  /// うまくいかなかった理由。画面では平易な言葉だけを出し、
+  /// 仕組みの言葉を含む理由は「くわしい記録」に残す。
+  String? _reason;
 
   /// いまの状態（常時表示する。U3-05／U3-14）。
   OnDeviceStatus? _status;
@@ -233,11 +237,15 @@ class _FormattingScreenState extends State<FormattingScreen> {
     };
   }
 
-  Future<void> _run(Future<String> Function() action) async {
+  Future<void> _run(
+    Future<String> Function() action, {
+    bool preparing = false,
+  }) async {
     if (_busy) return;
     setState(() {
       _busy = true;
       _message = null;
+      _reason = null;
     });
     try {
       final message = await action();
@@ -245,7 +253,14 @@ class _FormattingScreenState extends State<FormattingScreen> {
       setState(() => _message = message);
     } catch (e) {
       if (!mounted) return;
-      setState(() => _message = _app.onDevice.lastError ?? '$e');
+      setState(() {
+        _reason = _app.onDevice.lastError ?? '$e';
+        _message = switch (_app.onDevice.lastStatus) {
+          OnDeviceStatus.unavailable => 'いまのままでも、記録は残せます。',
+          OnDeviceStatus.needsDownload when !preparing => '先に「準備する」を押してね。',
+          _ => 'うまくいかなかったよ。時間をおいて、もう一度試してね。',
+        };
+      });
     } finally {
       if (mounted) {
         setState(() {
@@ -262,12 +277,14 @@ class _FormattingScreenState extends State<FormattingScreen> {
     final theme = Theme.of(context);
     final backend = _app.onDevice;
     final log = _app.store.aiLog.reversed.take(10).toList();
-    final detail = backend.lastGenerationErrorDetail;
+    final detail = backend.lastGenerationErrorDetail ?? _reason;
 
     Widget action(String key, String label, Future<String> Function() run) =>
         OutlinedButton(
           key: ValueKey(key),
-          onPressed: _busy ? null : () => _run(run),
+          onPressed: _busy
+              ? null
+              : () => _run(run, preparing: key == 'ai-prepare-button'),
           child: Text(label),
         );
 
@@ -277,7 +294,7 @@ class _FormattingScreenState extends State<FormattingScreen> {
         padding: const EdgeInsets.all(YorunoSpace.l),
         children: [
           Text(
-            '話した言葉を、この端末の中のAIで読みやすく整えます。使えないときも、記録は残ります。',
+            '話した言葉を、この端末の中で読みやすく整えます。使えないときも、記録は残ります。',
             style: theme.textTheme.bodyLarge,
           ),
           const SizedBox(height: YorunoSpace.l),
@@ -311,7 +328,8 @@ class _FormattingScreenState extends State<FormattingScreen> {
               }),
               action('ai-diagnose-button', '状態を確かめる', () async {
                 final check = await backend.diagnose();
-                return check.message.isEmpty ? '確かめたよ。' : check.message;
+                if (check.message.isNotEmpty) _reason = check.message;
+                return '確かめたよ。';
               }),
               // あとで整える（U3-08）：整えられなかった夜の記録を後から整え直す。
               action('ai-reformat-button', 'この前の記録を整え直す',
