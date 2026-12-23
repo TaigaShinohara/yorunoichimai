@@ -3,6 +3,7 @@ import 'dart:io';
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter_localizations/flutter_localizations.dart';
 import 'package:flutter/services.dart';
 import 'package:path_provider/path_provider.dart';
 
@@ -10,6 +11,7 @@ import 'app_state.dart';
 import 'core/day_boundary.dart';
 import 'data/journal.dart';
 import 'data/weather.dart';
+import 'services/audio_service.dart';
 import 'services/speech_service.dart';
 import 'ui/kami_to_akari.dart';
 import 'ui/review_screen.dart';
@@ -33,7 +35,7 @@ Future<void> main() async {
     speech: PluginSpeechService(),
     weather: WeatherService(),
     // 音声ファイルの置き場（U3-06）。録音はこの下の audio/ に残す。
-    audioDirectoryPath: dir.path,
+    audioDirectoryPath: canKeepVoice ? dir.path : null,
   );
   runApp(YorunoApp(state: state));
   // 夜仕様の再評価：開いたまま充電を始めた／21時を跨いだ場合にも
@@ -59,6 +61,10 @@ class YorunoApp extends StatelessWidget {
         return MaterialApp(
           title: 'よるの1まい',
           debugShowCheckedModeBanner: false,
+          // 読み上げや貼り付けメニューなど、Flutter 側の文言も日本語にする。
+          locale: const Locale('ja'),
+          supportedLocales: const [Locale('ja')],
+          localizationsDelegates: GlobalMaterialLocalizations.delegates,
           theme: buildKamiToAkariTheme(night: night),
           home: HomeShell(state: state),
         );

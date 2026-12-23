@@ -106,6 +106,7 @@ void main() {
       await tester.pump();
       await tester.enterText(
           find.byKey(const ValueKey('quiet-field')), '夜に静かに書いた。');
+      await tester.pump();
       await tester.tap(find.byKey(const ValueKey('quiet-save-button')));
       await tester.pump();
       expect(find.text('今日は終わり'), findsOneWidget);
@@ -121,6 +122,7 @@ void main() {
       await tester.pump();
       await tester.enterText(
           find.byKey(const ValueKey('quiet-field')), '昼に書いた。');
+      await tester.pump();
       await tester.tap(find.byKey(const ValueKey('quiet-save-button')));
       await tester.pump();
       expect(find.text('今日は終わり'), findsOneWidget);

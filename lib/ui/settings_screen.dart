@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 
 import '../app_state.dart';
 import '../data/journal.dart';
+import '../services/audio_service.dart';
 import '../services/on_device_ai.dart';
 import 'kami_to_akari.dart';
 
@@ -77,14 +78,15 @@ class SettingsScreen extends StatelessWidget {
                   ),
                 ),
               ),
-              _row(
-                context,
-                key: const ValueKey('setting-parallel-audio'),
-                label: '声も残す',
-                value: parallel ? 'オン' : 'オフ',
-              ),
+              if (canKeepVoice)
+                _row(
+                  context,
+                  key: const ValueKey('setting-parallel-audio'),
+                  label: '声も残す',
+                  value: parallel ? 'オン' : 'オフ',
+                ),
               // 端末適応（R-02）が発動した端末では、理由と戻す手段を添える。
-              if (!parallel) ...[
+              if (canKeepVoice && !parallel) ...[
                 Text('この端末では同時に録音できなかったため、聞き取りを優先しています。', style: small),
                 const SizedBox(height: YorunoSpace.s),
                 Align(
@@ -143,6 +145,7 @@ class SettingsScreen extends StatelessWidget {
   }) {
     return showModalBottomSheet<T>(
       context: context,
+      barrierLabel: '閉じる',
       isScrollControlled: true,
       builder: (context) {
         final theme = Theme.of(context);

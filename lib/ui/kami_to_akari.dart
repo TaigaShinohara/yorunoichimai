@@ -632,18 +632,24 @@ class PaperRow extends StatelessWidget {
     return Material(
       type: MaterialType.transparency,
       shape: Border(top: BorderSide(color: Theme.of(context).dividerColor)),
-      child: InkWell(
-        onTap: onTap,
-        child: ConstrainedBox(
-          constraints: const BoxConstraints(minHeight: 56),
-          child: Row(
-            children: [
-              Expanded(child: leading),
-              if (trailing != null) ...[
-                const SizedBox(width: YorunoSpace.m),
-                trailing!,
-              ],
-            ],
+      // 押せる行は、読み上げでも「ボタン」と伝える。
+      child: MergeSemantics(
+        child: Semantics(
+          button: onTap != null,
+          child: InkWell(
+            onTap: onTap,
+            child: ConstrainedBox(
+              constraints: const BoxConstraints(minHeight: 56),
+              child: Row(
+                children: [
+                  Expanded(child: leading),
+                  if (trailing != null) ...[
+                    const SizedBox(width: YorunoSpace.m),
+                    trailing!,
+                  ],
+                ],
+              ),
+            ),
           ),
         ),
       ),

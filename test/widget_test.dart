@@ -160,11 +160,11 @@ void main() {
     await tester.pump();
     await tester.tap(find.byKey(const ValueKey('review-2026-12-03')));
     await tester.pumpAndSettle();
-    // AppBar のタイトルが、1枚側の日付表記と同じ文になっている（生の日付文字列でない）
+    // AppBar は年だけ、月日は紙の頭に出る（生の日付文字列でない・同じ日付を2度出さない）
     expect(
       find.descendant(
         of: find.byType(AppBar),
-        matching: find.text('2026年12月3日（木）'),
+        matching: find.text('2026年'),
       ),
       findsOneWidget,
     );
@@ -190,6 +190,7 @@ void main() {
       find.byKey(const ValueKey('quiet-field')),
       '静かモードで書いた今日のこと。',
     );
+    await tester.pump();
     await tester.tap(find.byKey(const ValueKey('quiet-save-button')));
     await tester.pump();
     expect(find.text('今日は終わり'), findsOneWidget);

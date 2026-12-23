@@ -165,6 +165,7 @@ void main() {
     await tester.tap(find.byKey(const ValueKey('quiet-button')));
     await tester.pump();
     await tester.enterText(find.byKey(const ValueKey('quiet-field')), '静かに書いた今日。');
+    await tester.pump();
     await tester.tap(find.byKey(const ValueKey('quiet-save-button')));
     await tester.pump();
     // ハンコが押し終わるまで待つ
