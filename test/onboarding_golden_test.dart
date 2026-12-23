@@ -1,4 +1,5 @@
 import 'package:flutter_test/flutter_test.dart';
+import 'package:yorunoichimai/core/onboarding.dart';
 import 'package:yorunoichimai/main.dart';
 
 import 'golden_test.dart' show loadBundledFont, usePortrait;
@@ -22,6 +23,21 @@ void main() {
             ),
           );
         },
+      );
+    });
+  }
+
+  for (final concern in [
+    OnboardingConcern.thinking,
+    OnboardingConcern.unsure,
+  ]) {
+    testWidgets('golden: ほかの答えの宣言（${concern.name}）', (tester) async {
+      usePortrait(tester);
+      await tester.pumpWidget(YorunoApp(state: onboardingState()));
+      await walk(tester, concern: concern.name, until: OnboardingPage.match);
+      await expectLater(
+        find.byType(YorunoApp),
+        matchesGoldenFile('goldens/onboarding_match_${concern.name}.png'),
       );
     });
   }

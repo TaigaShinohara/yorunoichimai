@@ -173,7 +173,8 @@ class OnboardingScene extends StatelessWidget {
           child: Opacity(
             opacity: near,
             child: Text(
-              concern?.label ?? '',
+              // 1文字だけ次の行に残らないよう、読点で折る。
+              (concern?.label ?? '').replaceFirst('、', '、\n'),
               textAlign: TextAlign.center,
               style: handStyle(context, size: 20),
             ),

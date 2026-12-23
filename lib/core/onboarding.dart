@@ -134,7 +134,7 @@ OnboardingValue valueFor(OnboardingPage page, OnboardingConcern? concern) {
           _ => '今日のことを、ひとこと話す',
         },
         // システムの許可の前に、理由を先に伝える。
-        note: '30秒で大丈夫。声を文字にするため、はじめにマイクなどの許可を聞かれます。',
+        note: '30秒で大丈夫。\nはじめに、マイクなどの許可を聞かれます。',
       );
   }
 }
