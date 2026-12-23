@@ -3,6 +3,7 @@ import 'dart:io';
 
 import '../core/day_boundary.dart';
 import '../core/metrics.dart';
+import '../core/onboarding.dart';
 import '../core/text_formatter.dart';
 
 /// 記録の断片（1回の録音／1回の静かモード入力）。
@@ -271,11 +272,14 @@ const weatherPlaces = <WeatherPlace>[
   WeatherPlace('那覇', 26.2124, 127.6809),
 ];
 
+/// 夜の画面にする時刻の既定。
+const defaultNightStartHour = 21;
+
 /// 利用者の個人設定（コンセプト「対象」節：既定値は個人設定として
 /// 変えられる。U3-07）。置き場は振り返り末尾の設定節。
 class UserSettings {
   UserSettings({
-    this.nightStartHour = 21,
+    this.nightStartHour = defaultNightStartHour,
     this.weatherPlaceName = '大阪',
   });
 
@@ -351,7 +355,10 @@ class JournalStore {
   JournalStore(this.file);
 
   /// テスト用：ファイルに触らないインメモリストア。
-  JournalStore.inMemory() : file = null;
+  /// 既定では、初回の案内を終えた状態にする。
+  JournalStore.inMemory({bool onboarded = true}) : file = null {
+    if (onboarded) onboarding.version = onboardingVersion;
+  }
 
   final File? file;
   final List<DaySheet> sheets = [];
@@ -366,6 +373,9 @@ class JournalStore {
   /// unavailable／needsDownload の確定状態の再確認を省くために持つ。
   String? onDeviceCachedStatus;
   String? onDeviceCachedMessage;
+
+  /// 初回の案内の記録（完了・答え・着いたページ）。
+  OnboardingRecord onboarding = OnboardingRecord();
 
   /// 個人設定（U3-07）。
   UserSettings settings = UserSettings();
@@ -427,6 +437,13 @@ class JournalStore {
       onDeviceCachedMessage = decoded['onDeviceCachedMessage'] as String?;
       final s = decoded['settings'];
       if (s is Map<String, dynamic>) settings = UserSettings.fromJson(s);
+      final o = decoded['onboarding'];
+      if (o is Map<String, dynamic>) {
+        onboarding = OnboardingRecord.fromJson(o);
+      } else if (sheets.isNotEmpty) {
+        // 案内ができる前から使っている人には出さない。
+        onboarding.version = onboardingVersion;
+      }
       final d = decoded['pendingDraft'];
       pendingDraft =
           d is Map<String, dynamic> ? PendingDraft.fromJson(d) : null;
@@ -453,6 +470,7 @@ class JournalStore {
       'aiLog': aiLog.map((r) => r.toJson()).toList(),
       'onDeviceCachedStatus': onDeviceCachedStatus,
       'onDeviceCachedMessage': onDeviceCachedMessage,
+      'onboarding': onboarding.toJson(),
       'settings': settings.toJson(),
       'pendingDraft': pendingDraft?.toJson(),
       'aiPrepareHintShown': aiPrepareHintShown,
