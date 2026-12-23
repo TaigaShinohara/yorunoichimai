@@ -45,14 +45,7 @@ class _ReviewScreenState extends State<ReviewScreen> {
           YorunoSpace.l, YorunoSpace.m, YorunoSpace.l, YorunoSpace.l),
       children: [
         if (recorded.isEmpty)
-          Padding(
-            padding: const EdgeInsets.symmetric(vertical: 96),
-            child: Text(
-              'まだ記録はありません。',
-              textAlign: TextAlign.center,
-              style: theme.textTheme.bodyLarge,
-            ),
-          )
+          Text('まだ記録はありません。', style: theme.textTheme.bodyLarge)
         else ...[
           _calendar(context),
           const SizedBox(height: YorunoSpace.m),
@@ -79,8 +72,7 @@ class _ReviewScreenState extends State<ReviewScreen> {
               ),
               trailing: Text(
                 _shortDate(sheet.dayDate),
-                style: theme.textTheme.bodyMedium
-                    ?.copyWith(color: quietInk(context)),
+                style: handStyle(context, size: 16, quiet: true),
               ),
             ),
         ],
@@ -114,6 +106,7 @@ class _ReviewScreenState extends State<ReviewScreen> {
         builder: (_) => PaperPage(
           // 月日は紙の頭にあるので、ここは年だけを足す（M-12。同じ日付を2度出さない）。
           title: '${sheet.dayDate.year}年',
+          titleIsDate: true,
           child: SheetView(
             sheet: sheet,
             audioService: state?.audio,
@@ -146,52 +139,44 @@ class _ReviewScreenState extends State<ReviewScreen> {
         cells.add(FittedBox(
           fit: BoxFit.scaleDown,
           child: Text('$d',
-              style: theme.textTheme.bodyLarge?.copyWith(color: quietInk(context))),
+              style: handStyle(context, size: 16, quiet: true)),
         ));
       } else {
         // 記録のある日だけ、小さな紙とハンコの印が付く。
         // 未記録日はただの日付として並び、欠落として見せない（I-10）。
-        cells.add(Padding(
-          padding: const EdgeInsets.all(2),
-          child: Material(
-            color: theme.colorScheme.surface,
-            shape: RoundedRectangleBorder(
-              borderRadius: yorunoRadius,
-              side: BorderSide(
-                color: theme.colorScheme.onSurface.withValues(alpha: 0.14),
-              ),
+        cells.add(Material(
+          color: theme.colorScheme.surface,
+          shape: RoundedRectangleBorder(
+            borderRadius: yorunoRadius,
+            side: BorderSide(
+              color: theme.colorScheme.onSurface.withValues(alpha: 0.14),
             ),
-            child: InkWell(
-              key: ValueKey('calendar-$key'),
-              borderRadius: yorunoRadius,
-              onTap: () => _openSheet(context, sheet),
-              child: Semantics(
-                button: true,
-                label: '${base.month}月$d日の1枚',
-                excludeSemantics: true,
-                // 小さな画面で文字を大きくしても、升目に収める。
-                child: FittedBox(
-                  fit: BoxFit.scaleDown,
-                  child: Column(
-                  children: [
-                    Text(
-                      '$d',
-                      style: theme.textTheme.bodyLarge
-                          ?.copyWith(fontWeight: FontWeight.bold, height: 1.2),
-                    ),
-                    const SizedBox(height: 2),
-                    Container(
-                      key: ValueKey('seal-$key'),
-                      width: 7,
-                      height: 7,
-                      decoration: BoxDecoration(
-                        color: theme.colorScheme.primary,
-                        borderRadius: BorderRadius.circular(1),
-                      ),
-                    ),
-                  ],
-                ),
-                ),
+          ),
+          child: InkWell(
+            key: ValueKey('calendar-$key'),
+            borderRadius: yorunoRadius,
+            onTap: () => _openSheet(context, sheet),
+            child: Semantics(
+              button: true,
+              label: '${base.month}月$d日の1枚',
+              excludeSemantics: true,
+              // 小さな画面で文字を大きくしても、升目に収める。
+              child: FittedBox(
+                fit: BoxFit.scaleDown,
+                child: Column(
+                children: [
+                  Text(
+                    '$d',
+                    style: handStyle(context, size: 18).copyWith(height: 1.3),
+                  ),
+                  Container(
+                    key: ValueKey('seal-$key'),
+                    width: 8,
+                    height: 8,
+                    color: theme.colorScheme.primary,
+                  ),
+                ],
+              ),
               ),
             ),
           ),
@@ -207,8 +192,7 @@ class _ReviewScreenState extends State<ReviewScreen> {
             Expanded(
               child: Text(
                 '${base.year}年${base.month}月',
-                style: theme.textTheme.titleLarge
-                    ?.copyWith(fontWeight: FontWeight.bold),
+                style: handStyle(context, size: 22),
               ),
             ),
             IconButton(
@@ -227,20 +211,19 @@ class _ReviewScreenState extends State<ReviewScreen> {
             ),
           ],
         ),
-        const SizedBox(height: 8),
+        const SizedBox(height: YorunoSpace.s),
         Row(
           children: [
             for (final w in weekdays)
               Expanded(
                 child: Center(
                   child: Text(w,
-                      style: theme.textTheme.bodySmall
-                          ?.copyWith(color: quietInk(context))),
+                      style: handStyle(context, size: 14, quiet: true)),
                 ),
               ),
           ],
         ),
-        const SizedBox(height: 4),
+        const SizedBox(height: YorunoSpace.s),
         GridView.count(
           crossAxisCount: 7,
           shrinkWrap: true,
@@ -262,31 +245,28 @@ class _ReviewScreenState extends State<ReviewScreen> {
     return Padding(
       key: const ValueKey('week-summary'),
       padding: const EdgeInsets.only(bottom: YorunoSpace.l),
-      child: PaperCard(
-        padding: const EdgeInsets.all(YorunoSpace.m),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            if (weekSheets.isEmpty)
-              Text('今週の記録はまだありません。', style: theme.textTheme.bodyLarge),
-            for (final (i, sheet) in weekSheets.indexed) ...[
-              if (i > 0) const SizedBox(height: YorunoSpace.m),
-              Text(
-                _shortDate(sheet.dayDate),
-                style: theme.textTheme.bodySmall
-                    ?.copyWith(color: quietInk(context)),
-              ),
-              Text(
-                [
-                  sheet.title,
-                  for (final l in sheetWords(sheet).rest)
-                    l.text.replaceAll(RegExp(r'。$'), ''),
-                ].join('。'),
-                style: handStyle(context, size: 18),
-              ),
-            ],
+      // 振り返りは紙の外。地の上に、線と余白だけで並べる。
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          if (weekSheets.isEmpty)
+            Text('今週の記録はまだありません。', style: theme.textTheme.bodyLarge),
+          for (final (i, sheet) in weekSheets.indexed) ...[
+            if (i > 0) const SizedBox(height: YorunoSpace.m),
+            Text(
+              _shortDate(sheet.dayDate),
+              style: handStyle(context, size: 14, quiet: true),
+            ),
+            Text(
+              [
+                sheet.title,
+                for (final l in sheetWords(sheet).rest)
+                  l.text.replaceAll(RegExp(r'。$'), ''),
+              ].join('。'),
+              style: handStyle(context, size: 18),
+            ),
           ],
-        ),
+        ],
       ),
     );
   }

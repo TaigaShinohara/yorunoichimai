@@ -257,12 +257,11 @@ void main() {
       await tester.pump();
       expect(find.byKey(const ValueKey('calendar-2026-12-03')), findsOneWidget);
       expect(find.byKey(const ValueKey('calendar-2026-12-04')), findsNothing);
-      // 朱の印は小さな朱の丸。
+      // 朱の印は小さな四角（丸いのは灯りだけ）。
       final seal = tester.widget<Container>(
         find.byKey(const ValueKey('seal-2026-12-03')),
       );
-      final decoration = seal.decoration as BoxDecoration;
-      expect(decoration.color, YorunoColors.vermilion);
+      expect(seal.color, YorunoColors.vermilion);
       expect(find.byKey(const ValueKey('seal-2026-12-04')), findsNothing);
     });
   });

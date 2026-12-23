@@ -177,7 +177,7 @@ void main() {
     await tester.pump();
     await tester.tap(find.byKey(const ValueKey('record-button')));
     await tester.pump();
-    expect(find.textContaining('音声認識が使えなかった'), findsOneWidget);
+    expect(find.textContaining('聞き取りが使えなかった'), findsOneWidget);
   });
 
   testWidgets('静かモード：書いて保存すると1枚ができる', (tester) async {
@@ -308,7 +308,7 @@ void main() {
     await tester.tap(find.byKey(const ValueKey('record-button')));
     await tester.pump();
     // 静かモードへの案内に加えて、録音中エラーと同じ失敗通知文が出る
-    expect(find.textContaining('音声認識が使えなかった'), findsOneWidget);
+    expect(find.textContaining('聞き取りが使えなかった'), findsOneWidget);
     expect(find.byKey(const ValueKey('speech-notice')), findsOneWidget);
     expect(find.textContaining('聞き取れなかった'), findsOneWidget);
   });

@@ -47,12 +47,6 @@ class YorunoColors {
   /// 文脈チップ（付箋）の地（夜）。
   static const Color chipNight = Color(0xFF453D33);
 
-  /// 原文の断片ブロックの地（昼）。
-  static const Color fragmentDay = Color(0xFFF1E9D6);
-
-  /// 原文の断片ブロックの地（夜）。
-  static const Color fragmentNight = Color(0xFF403A32);
-
   /// 失敗通知の地（昼）：朱を薄く紙に溶いた色（M-03）。
   /// Material 既定の errorContainer はこの世界の外の色なので使わない。
   /// 墨文字とのコントラストは実測 10.37:1。
@@ -63,7 +57,7 @@ class YorunoColors {
   static const Color errorPaperNight = Color(0xFF4A322B);
 }
 
-/// 余白は4段だけ。紙の内側と画面の端は [m]、まとまりの間は [l]。
+/// 余白は3段だけ。紙の内側と画面の端は [m]、まとまりの間は [l]。
 class YorunoSpace {
   YorunoSpace._();
   static const double s = 8;
@@ -74,8 +68,8 @@ class YorunoSpace {
 /// 角丸は紙と同じ小さな丸みだけ。丸いのは灯りだけにする。
 const BorderRadius yorunoRadius = BorderRadius.all(Radius.circular(4));
 
-/// 自分の言葉（話した文・題・日付）の手書き風の書体。
-/// アプリの言葉（ボタン・見出し・案内）には使わない。
+/// 自分の言葉（話した文・題）と日付の、手書き風の書体。
+/// アプリの言葉（ボタン・見出し・案内・入力欄の薄い文字）には使わない。
 TextStyle handStyle(BuildContext context, {double size = 20, bool quiet = false}) {
   final ink = Theme.of(context).colorScheme.onSurface;
   return TextStyle(
@@ -127,6 +121,9 @@ ThemeData buildKamiToAkariTheme({required bool night}) {
       onSurface: ink,
     ),
     textTheme: text,
+    // 押した反応も紙の上のインクにする。Android 既定のきらめきは使わない
+    // （光るのは灯りだけ）。
+    splashFactory: InkRipple.splashFactory,
     textSelectionTheme: TextSelectionThemeData(
       cursorColor: ink,
       selectionColor: ink.withValues(alpha: 0.2),
@@ -135,6 +132,26 @@ ThemeData buildKamiToAkariTheme({required bool night}) {
     progressIndicatorTheme: ProgressIndicatorThemeData(
       color: ink,
       linearTrackColor: ink.withValues(alpha: 0.14),
+      borderRadius: BorderRadius.zero,
+    ),
+    // 開いたときに既定の朱へ変わらないよう、墨に固定する。
+    expansionTileTheme: ExpansionTileThemeData(
+      iconColor: ink,
+      collapsedIconColor: ink,
+      textColor: ink,
+      collapsedTextColor: ink,
+    ),
+    // 押したときの面も角丸4。丸いのは灯りだけ。
+    iconButtonTheme: IconButtonThemeData(
+      style: IconButton.styleFrom(
+        foregroundColor: ink,
+        minimumSize: const Size(48, 48),
+        shape: shape,
+      ),
+    ),
+    tooltipTheme: TooltipThemeData(
+      decoration: BoxDecoration(color: ink, borderRadius: yorunoRadius),
+      textStyle: text.bodyMedium?.copyWith(fontSize: 14, color: bg),
     ),
     appBarTheme: AppBarTheme(
       backgroundColor: bg,
@@ -149,6 +166,8 @@ ThemeData buildKamiToAkariTheme({required bool night}) {
     ),
     navigationBarTheme: NavigationBarThemeData(
       backgroundColor: bg,
+      elevation: 0,
+      indicatorShape: shape,
       // 選択中は墨の濃さ・太さ・塗りのアイコンで示す（朱は印と保存だけ）。
       indicatorColor: Colors.transparent,
       iconTheme: WidgetStateProperty.resolveWith((states) => IconThemeData(
@@ -177,6 +196,7 @@ ThemeData buildKamiToAkariTheme({required bool night}) {
       style: FilledButton.styleFrom(
         backgroundColor: vermilion,
         foregroundColor: onPrimary,
+        elevation: 0,
         minimumSize: const Size(64, 56),
         shape: shape,
         textStyle: text.titleMedium
@@ -203,8 +223,11 @@ ThemeData buildKamiToAkariTheme({required bool night}) {
       ),
     ),
     bottomSheetTheme: BottomSheetThemeData(
-      backgroundColor: card,
+      // 選択肢はアプリの言葉なので、紙ではなく地の色。影も付けない。
+      backgroundColor: bg,
       surfaceTintColor: Colors.transparent,
+      elevation: 0,
+      modalElevation: 0,
       shape: shape,
     ),
     dividerColor: ink.withValues(alpha: 0.14),
@@ -261,7 +284,8 @@ class PaperCard extends StatelessWidget {
   const PaperCard({
     super.key,
     required this.child,
-    this.padding = const EdgeInsets.fromLTRB(24, 12, 24, 16),
+    this.padding = const EdgeInsets.fromLTRB(
+        YorunoSpace.l, YorunoSpace.s, YorunoSpace.l, YorunoSpace.m),
     this.lit = false,
   });
 
@@ -429,8 +453,8 @@ class ContextChips extends StatelessWidget {
       children: [
         if (contents.isNotEmpty)
           Wrap(
-            spacing: 8,
-            runSpacing: 8,
+            spacing: YorunoSpace.s,
+            runSpacing: YorunoSpace.s,
             children: [
               for (final chip in contents)
                 Chip(label: Text(chip), visualDensity: VisualDensity.compact),
@@ -659,16 +683,30 @@ class PaperRow extends StatelessWidget {
 
 /// 奥の画面（過去の1枚・設定）の土台。地と紙目は手前の画面と同じ。
 class PaperPage extends StatelessWidget {
-  const PaperPage({super.key, required this.title, required this.child});
+  const PaperPage({
+    super.key,
+    required this.title,
+    required this.child,
+    this.titleIsDate = false,
+  });
 
   final String title;
+
+  /// 題が日付のときは、紙の頭の日付と同じ手書きにする。
+  final bool titleIsDate;
   final Widget child;
 
   @override
   Widget build(BuildContext context) {
     final night = Theme.of(context).brightness == Brightness.dark;
     return Scaffold(
-      appBar: AppBar(title: Text(title), centerTitle: false),
+      appBar: AppBar(
+        title: Text(
+          title,
+          style: titleIsDate ? handStyle(context, size: 20) : null,
+        ),
+        centerTitle: false,
+      ),
       body: Stack(
         children: [
           Positioned.fill(

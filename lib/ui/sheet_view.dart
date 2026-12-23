@@ -414,6 +414,7 @@ class _SheetViewState extends State<SheetView> {
     final isTargetFragment = fragment.id == _highlightFragmentId;
     final time =
         '${fragment.createdAt.hour.toString().padLeft(2, '0')}:${fragment.createdAt.minute.toString().padLeft(2, '0')}';
+    final night = theme.brightness == Brightness.dark;
     final spans = <TextSpan>[];
     for (var i = 0; i < sentences.length; i++) {
       final highlighted = isTargetFragment &&
@@ -423,29 +424,25 @@ class _SheetViewState extends State<SheetView> {
         style: TextStyle(
           // 光るのは灯りの橙。原文の文が灯った印になる。
           backgroundColor: highlighted
-              ? YorunoColors.lanternLight.withValues(alpha: 0.45)
+              ? YorunoColors.lanternLight.withValues(alpha: night ? 0.35 : 0.45)
               : null,
         ),
       ));
     }
-    final night = theme.brightness == Brightness.dark;
+    // 紙の中に箱を重ねない。細い線だけで区切る。
     return Container(
       key: key,
-      margin: const EdgeInsets.only(bottom: YorunoSpace.m),
-      padding: const EdgeInsets.all(YorunoSpace.m),
+      padding: const EdgeInsets.symmetric(vertical: YorunoSpace.m),
       decoration: BoxDecoration(
-        color: night ? YorunoColors.fragmentNight : YorunoColors.fragmentDay,
-        borderRadius: yorunoRadius,
-        border: isTargetFragment && _highlightRawSentence == null
-            ? Border.all(color: YorunoColors.lanternDeep, width: 2)
-            : null,
+        border: Border(top: BorderSide(color: theme.dividerColor)),
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           Text(
             '$time ・ ${fragment.source == FragmentSource.voice ? '声' : '文字'}',
-            style: theme.textTheme.bodySmall,
+            style:
+                theme.textTheme.bodySmall?.copyWith(color: quietInk(context)),
           ),
           const SizedBox(height: YorunoSpace.s),
           if (spans.isNotEmpty)
@@ -454,14 +451,14 @@ class _SheetViewState extends State<SheetView> {
           if (fragment.audioFileName != null &&
               widget.audioService != null &&
               widget.audioPathFor != null) ...[
-            if (spans.isNotEmpty) const SizedBox(height: 8),
+            if (spans.isNotEmpty) const SizedBox(height: YorunoSpace.s),
             TextButton.icon(
               key: ValueKey('audio-play-${fragment.id}'),
               onPressed: () => _togglePlayback(fragment.audioFileName!),
               icon: Icon(
                 _playingFileName == fragment.audioFileName
-                    ? Icons.stop_circle_outlined
-                    : Icons.play_circle_outline,
+                    ? Icons.stop
+                    : Icons.play_arrow,
               ),
               label: Text(
                 _playingFileName == fragment.audioFileName ? '止める' : '声を聞く',

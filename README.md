@@ -28,7 +28,7 @@
 - 端末AI：ML Kit GenAI Prompt（Gemini Nano）で整形・抽出要約。検証ゲート（文数・数値・否定・固有名詞の照合）を通ったものだけ採用し、外れたらルール整形へ倒す。処理は端末内のみ、外部送信なし
 - 文脈：Open-Meteo（天気・気圧）
 - デザイン：B「紙と明かり」の「1枚の紙」（和紙クリーム / 墨 / 灯り / 朱）。自分の言葉は手書き風の Klee One（SIL OFL 1.1、`assets/fonts/`）
-- テスト：165件（`flutter test`）
+- テスト：173件（`flutter test`）
 
 ## ビルド
 
