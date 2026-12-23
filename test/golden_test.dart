@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
@@ -10,6 +11,7 @@ import 'package:yorunoichimai/services/on_device_ai.dart';
 import 'package:yorunoichimai/services/speech_service.dart';
 import 'package:yorunoichimai/ui/kami_to_akari.dart';
 import 'package:yorunoichimai/ui/review_screen.dart';
+import 'package:yorunoichimai/ui/settings_screen.dart';
 import 'package:yorunoichimai/ui/sheet_view.dart';
 
 Future<AppState> goldenState(
@@ -54,7 +56,21 @@ Future<void> addSheetFragment(AppState state, {DateTime? at}) async {
   );
 }
 
+/// 同梱の書体で描く。読める文字で確認でき、どのPCでも同じ絵になる。
+/// アプリの言葉は実機では端末のゴシックだが、ここでは同じ書体で代用する。
+Future<void> loadBundledFont() async {
+  final data = rootBundle.load('assets/fonts/KleeOne-SemiBold.ttf');
+  for (final family in ['KleeOne', 'Roboto', 'FlutterTest', 'Ahem']) {
+    await (FontLoader(family)..addFont(data)).load();
+  }
+  await (FontLoader('MaterialIcons')
+        ..addFont(rootBundle.load('fonts/MaterialIcons-Regular.otf')))
+      .load();
+}
+
 void main() {
+  setUpAll(loadBundledFont);
+
   testWidgets('golden: 今日画面（昼）', (tester) async {
     usePortrait(tester);
     final state = await goldenState(DateTime(2026, 12, 3, 14, 0));
@@ -151,7 +167,9 @@ void main() {
     await tester.enterText(find.byKey(const ValueKey('quiet-field')), '静かに書いた今日。');
     await tester.tap(find.byKey(const ValueKey('quiet-save-button')));
     await tester.pump();
+    // ハンコが押し終わるまで待つ
     await tester.pump();
+    await tester.pump(const Duration(milliseconds: 400));
     await expectLater(find.byType(YorunoApp), matchesGoldenFile('goldens/today_saved.png'));
   });
 
@@ -219,5 +237,16 @@ void main() {
     ));
     await tester.pump();
     await expectLater(find.byType(ReviewScreen), matchesGoldenFile('goldens/review_night.png'));
+  });
+
+  testWidgets('golden: 設定', (tester) async {
+    usePortrait(tester);
+    final state = await goldenState(DateTime(2026, 12, 3, 14, 0));
+    await tester.pumpWidget(MaterialApp(
+      theme: buildKamiToAkariTheme(night: false),
+      home: SettingsScreen(state: state),
+    ));
+    await tester.pump();
+    await expectLater(find.byType(SettingsScreen), matchesGoldenFile('goldens/settings.png'));
   });
 }

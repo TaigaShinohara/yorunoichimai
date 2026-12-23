@@ -1,7 +1,9 @@
 import 'dart:async';
 import 'dart:io';
 
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:path_provider/path_provider.dart';
 
 import 'app_state.dart';
@@ -16,6 +18,13 @@ import 'ui/today_screen.dart';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
+  // 同梱した書体のライセンス（OFL）を、アプリのライセンス一覧へ載せる。
+  LicenseRegistry.addLicense(() async* {
+    yield LicenseEntryWithLineBreaks(
+      const ['Klee One'],
+      await rootBundle.loadString('assets/fonts/KleeOne-OFL.txt'),
+    );
+  });
   final dir = await getApplicationDocumentsDirectory();
   final store = JournalStore(File('${dir.path}/journal.json'));
   await store.load();
@@ -109,24 +118,26 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
         // 夜仕様の間は「振り返り」を出さない（導線を録音に絞る。I-03）。
         final tabs = night ? const [0, 1] : const [0, 1, 2];
         final effectiveTab = tabs.contains(_tab) ? _tab : 0;
-        return Scaffold(
-          appBar: AppBar(
-            title: const Text('よるの1まい'),
-            centerTitle: false,
-          ),
+        // 上の帯は置かない。時計などの文字色だけ、地の明るさに合わせる。
+        return AnnotatedRegion<SystemUiOverlayStyle>(
+          value: night ? SystemUiOverlayStyle.light : SystemUiOverlayStyle.dark,
+          child: Scaffold(
           // 地は和紙（夜は夜の紙）。紙目は内容の下にごく薄く敷く。
           body: Stack(
             children: [
               Positioned.fill(
                 child: CustomPaint(painter: PaperGrainPainter(night: night)),
               ),
-              IndexedStack(
-                index: effectiveTab,
-                children: [
-                  TodayScreen(state: state, onOpenSheet: _openSheet),
-                  SheetScreen(state: state, dayKey: _sheetDayKey ?? todayKey),
-                  ReviewScreen(sheets: state.store.sheets, now: state.clock(), state: state),
-                ],
+              SafeArea(
+                bottom: false,
+                child: IndexedStack(
+                  index: effectiveTab,
+                  children: [
+                    TodayScreen(state: state, onOpenSheet: _openSheet),
+                    SheetScreen(state: state, dayKey: _sheetDayKey ?? todayKey),
+                    ReviewScreen(sheets: state.store.sheets, now: state.clock(), state: state),
+                  ],
+                ),
               ),
             ],
           ),
@@ -142,12 +153,13 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
             destinations: [
               for (final t in tabs)
                 if (t == 0)
-                  const NavigationDestination(icon: Icon(Icons.mic_none), label: '今日')
+                  const NavigationDestination(icon: Icon(Icons.mic_none), selectedIcon: Icon(Icons.mic), label: '今日')
                 else if (t == 1)
-                  const NavigationDestination(icon: Icon(Icons.article_outlined), label: '今日の1枚')
+                  const NavigationDestination(icon: Icon(Icons.article_outlined), selectedIcon: Icon(Icons.article), label: '今日の1枚')
                 else
-                  const NavigationDestination(icon: Icon(Icons.history), label: '振り返り'),
+                  const NavigationDestination(icon: Icon(Icons.calendar_today_outlined), selectedIcon: Icon(Icons.calendar_today), label: '振り返り'),
             ],
+          ),
           ),
         );
       },

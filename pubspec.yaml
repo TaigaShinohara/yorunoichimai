@@ -61,6 +61,14 @@ flutter:
   # included with your application, so that you can use the icons in
   # the material Icons class.
   uses-material-design: true
+  assets:
+    - assets/fonts/KleeOne-OFL.txt
+  # 自分の言葉（話した文・題・日付）だけに使う手書き風の書体。容量のため1ウェイトだけ持つ。
+  fonts:
+    - family: KleeOne
+      fonts:
+        - asset: assets/fonts/KleeOne-SemiBold.ttf
+          weight: 600
 
   # To add assets to your application, add an assets section, like this:
   # assets:

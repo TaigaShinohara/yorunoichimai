@@ -10,6 +10,7 @@ import 'package:yorunoichimai/services/audio_service.dart';
 import 'package:yorunoichimai/services/on_device_ai.dart';
 import 'package:yorunoichimai/services/speech_service.dart';
 import 'package:yorunoichimai/ui/review_screen.dart';
+import 'package:yorunoichimai/ui/settings_screen.dart';
 import 'package:yorunoichimai/ui/sheet_view.dart';
 
 WeatherService failingWeather() => WeatherService(
@@ -74,8 +75,8 @@ void main() {
     await settle(tester);
     // 確認画面の要約はAIが選んだ文（保存後の1枚と同一経路）だけになる
     expect(find.byKey(const ValueKey('save-button')), findsOneWidget);
-    expect(find.text('・四文目は短い。'), findsOneWidget);
-    expect(find.text('・短い一文目。'), findsNothing);
+    expect(find.text('四文目は短い。'), findsOneWidget);
+    expect(find.text('短い一文目。'), findsNothing);
     await tester.tap(find.byKey(const ValueKey('save-button')));
     await settle(tester);
     final sheet = state.store.sheets.single;
@@ -126,7 +127,7 @@ void main() {
     await tester.tap(find.byKey(const ValueKey('summary-ai1-0')));
     await tester.pump(const Duration(milliseconds: 400));
     await tester.pump(const Duration(milliseconds: 400));
-    expect(find.text('原文'), findsOneWidget);
+    expect(find.text('話したまま'), findsOneWidget);
     final highlighted = <String>[];
     for (final e in find.byType(RichText).evaluate()) {
       final rt = e.widget as RichText;
@@ -296,29 +297,21 @@ void main() {
   testWidgets('U3-07：設定節で夜のはじまりと天気の場所を変えられる', (tester) async {
     final state = await makeState();
     await tester.pumpWidget(MaterialApp(
-      home: Scaffold(
-        body: ReviewScreen(
-          sheets: state.store.sheets,
-          now: DateTime(2026, 12, 3, 22, 0),
-          state: state,
-        ),
-      ),
+      home: SettingsScreen(state: state),
     ));
     await tester.pump();
-    await tester.scrollUntilVisible(
-      find.byKey(const ValueKey('setting-night-start')),
-      200,
-      scrollable: find.byType(Scrollable).first,
-    );
-    await tester.pump();
+    await tester.tap(find.byKey(const ValueKey('setting-night-start')));
+    await tester.pumpAndSettle();
     await tester.tap(find.text('22時から'));
-    await tester.pump();
+    await tester.pumpAndSettle();
     expect(state.store.settings.nightStartHour, 22);
     // 21:30 はまだ夜仕様にならず、22:30 はなる（充電状態が取れない端末の代替規定）
     expect(state.isNight(DateTime(2026, 12, 3, 21, 30)), isFalse);
     expect(state.isNight(DateTime(2026, 12, 3, 22, 30)), isTrue);
+    await tester.tap(find.byKey(const ValueKey('setting-weather-place')));
+    await tester.pumpAndSettle();
     await tester.tap(find.text('東京'));
-    await tester.pump();
+    await tester.pumpAndSettle();
     expect(state.store.settings.weatherPlaceName, '東京');
   });
 
@@ -395,7 +388,7 @@ void main() {
     await tester.tap(find.byKey(const ValueKey('yesterday-button')));
     await tester.pump();
     // 昨日の1枚が開く（日付は1枚自身に明示される）
-    expect(find.textContaining('2026年12月2日'), findsWidgets);
+    expect(find.textContaining('12月2日'), findsWidgets);
     // タブを押し直すと「今日」に戻る
     await tester.tap(find.text('今日の1枚'));
     await tester.pump();
@@ -441,7 +434,7 @@ void main() {
     ));
     await tester.pump();
     expect(find.byKey(const ValueKey('chips-fetched-at')), findsOneWidget);
-    expect(find.textContaining('21:32ごろの様子'), findsOneWidget);
+    expect(find.text('出典：Open-Meteo・21:32ごろ'), findsOneWidget);
   });
 
   testWidgets('U3-13：自動再開の継ぎ目が小さく見える', (tester) async {
@@ -465,22 +458,13 @@ void main() {
     );
     final state = await makeState(onDevice: backend);
     await tester.pumpWidget(MaterialApp(
-      home: Scaffold(
-        body: ReviewScreen(
-          sheets: state.store.sheets,
-          now: DateTime(2026, 12, 3, 22, 0),
-          state: state,
-        ),
-      ),
+      home: SettingsScreen(state: state),
     ));
     await settle(tester);
-    await tester.scrollUntilVisible(
-      find.byKey(const ValueKey('ai-status-line')),
-      200,
-      scrollable: find.byType(Scrollable).first,
-    );
-    await tester.pump();
-    expect(find.textContaining('モデルの準備が必要です'), findsWidgets);
+    await tester.tap(find.byKey(const ValueKey('setting-formatting')));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const ValueKey('ai-status-line')), findsOneWidget);
+    expect(find.text('準備が必要です'), findsOneWidget);
     // 準備の事前説明（時間・Wi-Fi）も出る
     expect(find.byKey(const ValueKey('ai-prepare-note')), findsOneWidget);
   });

@@ -183,13 +183,13 @@ class AppState extends ChangeNotifier {
     if (target == null) return '整え直せる記録はありません。';
     final outcome = await formatAndSelect(target.rawText);
     if (!outcome.format.usedAi) {
-      return 'いまは端末AIで整えられなかったよ。また今度試してね。';
+      return 'いまは整え直せなかったよ。また今度試してね。';
     }
     target.aiFormattedText = outcome.format.text;
     target.aiSummaryIndices = outcome.summary.indices;
     await store.save();
     notifyListeners();
-    return 'この前の記録を、端末AIで整え直したよ。';
+    return 'この前の記録を整え直したよ。';
   }
 
   void touch() => notifyListeners();

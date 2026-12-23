@@ -12,6 +12,90 @@ String formatSheetDateLabel(DateTime d) {
   return '${d.year}年${d.month}月${d.day}日（${weekdays[d.weekday - 1]}）';
 }
 
+/// 紙の頭に書く日付（例：12月3日（木））。
+String formatPaperDate(DateTime d) => formatSheetDateLabel(d).split('年').last;
+
+/// 1枚の題と、その下に並べる要約の行。
+/// 題は最初の一文から作るため、要約にも同じ文があると2回並んでしまう。
+/// 同じ文なら題に一本化し、[source] に出所を持たせる。
+({String title, SheetSummaryLine? source, List<SheetSummaryLine> rest})
+    sheetWords(DaySheet sheet) {
+  final lines = sheet.summaryLines();
+  final title = sheet.title;
+  final same = lines.indexWhere(
+    (l) => l.text.replaceAll(RegExp(r'[。！？!?]+$'), '') == title,
+  );
+  return (
+    title: title,
+    source: same < 0 ? null : lines[same],
+    rest: [
+      for (var i = 0; i < lines.length; i++)
+        if (i != same) lines[i],
+    ],
+  );
+}
+
+/// 紙に残る自分の言葉：題と要約。確認画面と「今日の1枚」で同じものを使う。
+/// [onTapLine] を渡すと、押した文の出所へ飛べる。
+class SheetWords extends StatelessWidget {
+  const SheetWords({super.key, required this.sheet, this.onTapLine});
+
+  final DaySheet sheet;
+  final void Function(SheetSummaryLine line)? onTapLine;
+
+  @override
+  Widget build(BuildContext context) {
+    final words = sheetWords(sheet);
+    final source = words.source;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        if (source == null)
+          Text(words.title, style: handStyle(context, size: 28))
+        else
+          PaperLine(
+            key: ValueKey('summary-${source.fragmentId}-${source.sentenceIndex}'),
+            text: words.title,
+            size: 28,
+            onTap: onTapLine == null ? null : () => onTapLine!(source),
+          ),
+        if (words.rest.isNotEmpty) const SizedBox(height: YorunoSpace.s),
+        for (final line in words.rest)
+          PaperLine(
+            key: ValueKey('summary-${line.fragmentId}-${line.sentenceIndex}'),
+            text: line.text,
+            onTap: onTapLine == null ? null : () => onTapLine!(line),
+          ),
+      ],
+    );
+  }
+}
+
+/// 紙の上の一文。押せる行として48dpの高さを確保する（M-05）。
+class PaperLine extends StatelessWidget {
+  const PaperLine({super.key, required this.text, this.size = 20, this.onTap});
+
+  final String text;
+  final double size;
+  final VoidCallback? onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    return InkWell(
+      onTap: onTap,
+      borderRadius: yorunoRadius,
+      child: ConstrainedBox(
+        constraints: const BoxConstraints(minHeight: 48),
+        child: Align(
+          alignment: Alignment.centerLeft,
+          heightFactor: 1,
+          child: Text(text, style: handStyle(context, size: size)),
+        ),
+      ),
+    );
+  }
+}
+
 /// 「1枚」の表示。紙のカードとして見せる。
 /// 表＝要約層（最初に見える面）、裏＝原文層。「めくる」導線で行き来する。
 /// 要約・本文の行をタップすると、裏へめくって材料になった原文の文へ飛んで光らせる（出所照合）。
@@ -143,7 +227,7 @@ class _SheetViewState extends State<SheetView> {
   @override
   Widget build(BuildContext context) {
     return Padding(
-      padding: const EdgeInsets.fromLTRB(16, 16, 16, 24),
+      padding: const EdgeInsets.all(YorunoSpace.m),
       child: PaperCard(
         child: AnimatedSwitcher(
           // 動きを減らす設定のときはめくりも即時切替にする（M-07）。
@@ -164,131 +248,115 @@ class _SheetViewState extends State<SheetView> {
     );
   }
 
-  /// 表：要約層。日付は朱、要約・本文が紙の上に並ぶ。
+  /// 表：要約層。題・要約・欄が、自分の言葉として紙に並ぶ。
   Widget _buildFrontSide(BuildContext context) {
     final sheet = widget.sheet;
-    final theme = Theme.of(context);
-    final summary = sheet.summaryLines();
-    final vermilion = theme.colorScheme.primary;
-    return ListView(
+    final audioOnly =
+        sheet.summaryLines().isEmpty && sheet.fragments.any((f) => f.isAudioOnly);
+    return Column(
       key: const ValueKey('sheet-front'),
-      controller: _frontScrollController,
+      crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        Text(
-          _dateLabel(sheet.dayDate),
-          style: theme.textTheme.titleSmall
-              ?.copyWith(color: vermilion, fontWeight: FontWeight.bold),
+        // 書き終えた1枚の印は、右上に小さく押す。
+        PaperHead(
+          date: formatPaperDate(sheet.dayDate),
+          trailing: const Hanko(size: 36),
         ),
-        const SizedBox(height: 4),
-        Text(sheet.title,
-            style: theme.textTheme.headlineSmall?.copyWith(fontWeight: FontWeight.bold)),
-        if (sheet.contextChips.isNotEmpty) ...[
-          const SizedBox(height: 12),
-          // 出典はチップと同格にせず、小さな注記へ弱める（M-04）。
-          ContextChips(chips: sheet.contextChips),
-          // 対象日（取得した時刻）を小さく添える（U3-12：柱3の成立条件）。
-          if (sheet.chipsFetchedAt != null) ...[
-            const SizedBox(height: 4),
-            Text(
-              '${sheet.chipsFetchedAt!.month}/${sheet.chipsFetchedAt!.day} '
-              '${sheet.chipsFetchedAt!.hour.toString().padLeft(2, '0')}:'
-              '${sheet.chipsFetchedAt!.minute.toString().padLeft(2, '0')}ごろの様子',
-              key: const ValueKey('chips-fetched-at'),
-              style: theme.textTheme.bodySmall?.copyWith(
-                color: theme.colorScheme.onSurface.withValues(alpha: 0.75),
+        const SizedBox(height: YorunoSpace.m),
+        Expanded(
+          child: ListView(
+            controller: _frontScrollController,
+            children: [
+              // 出所タップは柱2の核の操作（M-05）。
+              SheetWords(
+                sheet: sheet,
+                onTapLine: (l) => _jumpToSource(l.fragmentId, l.sentenceIndex),
               ),
-            ),
-          ],
-        ],
-        // 音声だけの記録（認識は失敗したが声は残った夜。U3-06）。
-        if (summary.isEmpty && sheet.fragments.any((f) => f.isAudioOnly)) ...[
-          const SizedBox(height: 16),
-          Text(
-            '声だけの記録です。原文をめくると、声を聞けます。',
-            key: const ValueKey('audio-only-note'),
-            style: theme.textTheme.bodyMedium,
+              ..._sectionWidgets(context),
+              // 声だけの記録（認識は失敗したが声は残った夜。U3-06）。
+              if (audioOnly) ...[
+                const SizedBox(height: YorunoSpace.m),
+                Text(
+                  '「話したまま」で声を聞けます。',
+                  key: const ValueKey('audio-only-note'),
+                  style: Theme.of(context).textTheme.bodyMedium,
+                ),
+              ],
+              if (sheet.contextChips.isNotEmpty) ...[
+                const SizedBox(height: YorunoSpace.l),
+                // 出典はチップと同格にせず、小さな注記へ弱める（M-04）。
+                // 取得した時刻も添える（U3-12：柱3の成立条件）。
+                ContextChips(
+                  chips: sheet.contextChips,
+                  fetchedAt: sheet.chipsFetchedAt,
+                ),
+              ],
+              const SizedBox(height: YorunoSpace.m),
+            ],
           ),
-        ],
-        const SizedBox(height: 16),
-        // 要約層。出所タップは柱2の核の操作なので、行の高さは48dpを確保する（M-05）。
-        for (final line in summary)
-          InkWell(
-            key: ValueKey('summary-${line.fragmentId}-${line.sentenceIndex}'),
-            onTap: () => _jumpToSource(line.fragmentId, line.sentenceIndex),
-            child: ConstrainedBox(
-              constraints: const BoxConstraints(minHeight: 48),
-              child: Row(
-                crossAxisAlignment: CrossAxisAlignment.center,
-                children: [
-                  Icon(Icons.circle, size: 8, color: vermilion),
-                  const SizedBox(width: 10),
-                  Expanded(child: Text(line.text, style: theme.textTheme.bodyLarge)),
-                ],
-              ),
-            ),
-          ),
-        // 本文（出来事／気持ち／明日へ一言）。行タップで原文へ飛べる（I-06/I-07）。
-        ..._sectionWidgets(context),
-        const SizedBox(height: 20),
-        const Divider(),
+        ),
         // めくる導線：原文層へ。
         TextButton.icon(
           key: const ValueKey('flip-to-original'),
-          onPressed: () => setState(() => _showOriginal = true),
-          icon: Icon(Icons.menu_book_outlined, color: vermilion),
-          label: Text(
-            '原文をめくる',
-            style: TextStyle(color: vermilion, fontWeight: FontWeight.bold),
-          ),
-        ),
-        Center(
-          child: Text(
-            // 案内は発見可能性のために残すが、短く弱める（M-13）。
-            '行を押すと、原文の文が光ります。',
-            style: theme.textTheme.bodySmall,
-            textAlign: TextAlign.center,
-          ),
+          onPressed: () => setState(() {
+            _highlightFragmentId = null;
+            _showOriginal = true;
+          }),
+          icon: const Icon(Icons.article_outlined),
+          label: Text(audioOnly ? '話したままを聞く' : '話したままを読む'),
         ),
       ],
     );
   }
 
-  /// 裏：原文層。話した言葉そのものが正本。
+  /// 裏：原文層。話した言葉そのもの。
   Widget _buildOriginalSide(BuildContext context) {
     final sheet = widget.sheet;
     final theme = Theme.of(context);
-    final vermilion = theme.colorScheme.primary;
-    return ListView(
+    return Column(
       key: const ValueKey('sheet-back'),
-      controller: _backScrollController,
+      crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        Row(
-          mainAxisAlignment: MainAxisAlignment.spaceBetween,
-          children: [
-            Text('原文',
-                style: theme.textTheme.titleMedium?.copyWith(fontWeight: FontWeight.bold)),
-            TextButton.icon(
-              key: const ValueKey('flip-to-summary'),
-              onPressed: () => setState(() => _showOriginal = false),
-              icon: Icon(Icons.undo_outlined, color: vermilion),
-              label: Text('要約に戻る', style: TextStyle(color: vermilion)),
-            ),
-          ],
+        PaperHead(date: formatPaperDate(sheet.dayDate)),
+        const SizedBox(height: YorunoSpace.m),
+        Expanded(
+          child: ListView(
+            controller: _backScrollController,
+            children: [
+              Text(
+                '話したまま',
+                style: theme.textTheme.titleLarge
+                    ?.copyWith(fontWeight: FontWeight.bold),
+              ),
+              const SizedBox(height: YorunoSpace.s),
+              Text(
+                '1枚の文を押すと、元の言葉がここで光ります。',
+                style: theme.textTheme.bodySmall
+                    ?.copyWith(color: quietInk(context)),
+              ),
+              const SizedBox(height: YorunoSpace.m),
+              // 原文層（rawText そのまま）
+              for (final fragment in sheet.fragments)
+                _fragmentBlock(context, fragment),
+            ],
+          ),
         ),
-        const SizedBox(height: 4),
-        Text(
-          '話した言葉そのものが正本です。要約・本文の行を押すと、ここで材料になった文が光ります。',
-          style: theme.textTheme.bodySmall,
+        TextButton.icon(
+          key: const ValueKey('flip-to-summary'),
+          onPressed: () => setState(() => _showOriginal = false),
+          icon: const Icon(Icons.undo_outlined),
+          label: const Text('1枚に戻る'),
         ),
-        const SizedBox(height: 12),
-        // 原文層（rawText そのまま）
-        for (final fragment in sheet.fragments) _fragmentBlock(context, fragment),
       ],
     );
   }
 
   /// 断片ごとに欄分けし、欄（出来事→気持ち→明日へ一言）の順に並べる。
+  /// 題と要約にもう出ている文は繰り返さない。
   List<Widget> _sectionWidgets(BuildContext context) {
+    final shown = {
+      for (final l in widget.sheet.summaryLines()) (l.fragmentId, l.sentenceIndex),
+    };
     final events = <SheetSummaryLine>[];
     final feelings = <SheetSummaryLine>[];
     final tomorrow = <SheetSummaryLine>[];
@@ -299,15 +367,16 @@ class _SheetViewState extends State<SheetView> {
             fragmentId: f.id,
             sentenceIndex: l.sentenceIndex,
           );
-      events.addAll(sections.events.map(conv));
-      feelings.addAll(sections.feelings.map(conv));
-      tomorrow.addAll(sections.tomorrow.map(conv));
+      Iterable<SheetSummaryLine> fresh(List<SummaryLine> lines) =>
+          lines.map(conv).where((l) => !shown.contains((l.fragmentId, l.sentenceIndex)));
+      events.addAll(fresh(sections.events));
+      feelings.addAll(fresh(sections.feelings));
+      tomorrow.addAll(fresh(sections.tomorrow));
     }
     if (events.isEmpty && feelings.isEmpty && tomorrow.isEmpty) {
       return const [];
     }
     return [
-      const SizedBox(height: 12),
       _section(context, '出来事', events),
       _section(context, '気持ち', feelings),
       _section(context, '明日へ一言', tomorrow),
@@ -318,24 +387,19 @@ class _SheetViewState extends State<SheetView> {
     if (lines.isEmpty) return const SizedBox.shrink();
     final theme = Theme.of(context);
     return Padding(
-      padding: const EdgeInsets.only(bottom: 8),
+      padding: const EdgeInsets.only(top: YorunoSpace.m),
       child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
+        crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          Text(label,
-              style: theme.textTheme.titleSmall?.copyWith(color: theme.colorScheme.primary)),
+          Text(
+            label,
+            style: theme.textTheme.bodyMedium?.copyWith(color: quietInk(context)),
+          ),
           for (final line in lines)
-            InkWell(
+            PaperLine(
               key: ValueKey('section-$label-${line.fragmentId}-${line.sentenceIndex}'),
+              text: line.text,
               onTap: () => _jumpToSource(line.fragmentId, line.sentenceIndex),
-              // 本文行も出所タップの対象。タップ領域は48dpを確保する（M-05）。
-              child: ConstrainedBox(
-                constraints: const BoxConstraints(minHeight: 48),
-                child: Align(
-                  alignment: Alignment.centerLeft,
-                  child: Text(line.text, style: theme.textTheme.bodyMedium),
-                ),
-              ),
             ),
         ],
       ),
@@ -361,60 +425,51 @@ class _SheetViewState extends State<SheetView> {
           backgroundColor: highlighted
               ? YorunoColors.lanternLight.withValues(alpha: 0.45)
               : null,
-          fontWeight: highlighted ? FontWeight.bold : null,
         ),
       ));
     }
     final night = theme.brightness == Brightness.dark;
     return Container(
       key: key,
-      margin: const EdgeInsets.only(bottom: 16),
-      padding: const EdgeInsets.all(14),
+      margin: const EdgeInsets.only(bottom: YorunoSpace.m),
+      padding: const EdgeInsets.all(YorunoSpace.m),
       decoration: BoxDecoration(
         color: night ? YorunoColors.fragmentNight : YorunoColors.fragmentDay,
-        borderRadius: BorderRadius.circular(4),
+        borderRadius: yorunoRadius,
         border: isTargetFragment && _highlightRawSentence == null
-            ? Border.all(color: theme.colorScheme.primary, width: 2)
+            ? Border.all(color: YorunoColors.lanternDeep, width: 2)
             : null,
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           Text(
-            '$time ・ ${fragment.source == FragmentSource.voice ? '声' : '静かモード'}',
+            '$time ・ ${fragment.source == FragmentSource.voice ? '声' : '文字'}',
             style: theme.textTheme.bodySmall,
           ),
-          const SizedBox(height: 6),
+          const SizedBox(height: YorunoSpace.s),
           if (spans.isNotEmpty)
-            Text.rich(TextSpan(children: spans), style: theme.textTheme.bodyMedium),
+            Text.rich(TextSpan(children: spans), style: handStyle(context, size: 18)),
           // 音声が残っている断片は、ここで聞ける（U3-06：再生／停止だけ）。
           if (fragment.audioFileName != null &&
               widget.audioService != null &&
               widget.audioPathFor != null) ...[
             if (spans.isNotEmpty) const SizedBox(height: 8),
-            Row(
-              children: [
-                IconButton(
-                  key: ValueKey('audio-play-${fragment.id}'),
-                  onPressed: () => _togglePlayback(fragment.audioFileName!),
-                  icon: Icon(
-                    _playingFileName == fragment.audioFileName
-                        ? Icons.stop_circle_outlined
-                        : Icons.play_circle_outline,
-                    color: theme.colorScheme.primary,
-                  ),
-                ),
-                Text(
-                  _playingFileName == fragment.audioFileName ? '再生中…' : '声を聞く',
-                  style: theme.textTheme.bodyMedium,
-                ),
-              ],
+            TextButton.icon(
+              key: ValueKey('audio-play-${fragment.id}'),
+              onPressed: () => _togglePlayback(fragment.audioFileName!),
+              icon: Icon(
+                _playingFileName == fragment.audioFileName
+                    ? Icons.stop_circle_outlined
+                    : Icons.play_circle_outline,
+              ),
+              label: Text(
+                _playingFileName == fragment.audioFileName ? '止める' : '声を聞く',
+              ),
             ),
           ],
         ],
       ),
     );
   }
-
-  String _dateLabel(DateTime d) => formatSheetDateLabel(d);
 }

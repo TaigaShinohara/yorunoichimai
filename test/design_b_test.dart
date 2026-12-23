@@ -10,6 +10,7 @@ import 'package:yorunoichimai/services/on_device_ai.dart';
 import 'package:yorunoichimai/services/speech_service.dart';
 import 'package:yorunoichimai/ui/kami_to_akari.dart';
 import 'package:yorunoichimai/ui/review_screen.dart';
+import 'package:yorunoichimai/ui/sheet_view.dart';
 
 WeatherService _failingWeather() => WeatherService(
       client: MockClient((_) async => http.Response('error', 500)),
@@ -83,11 +84,11 @@ void main() {
           greaterThanOrEqualTo(4.5));
     });
 
-    testWidgets('M-10：夜の今日画面に副文は出ない（昼は出る）', (tester) async {
+    testWidgets('M-10：今日画面の言葉は昼も夜も一言だけ', (tester) async {
       final day = await _state(DateTime(2026, 12, 3, 14, 0));
       await tester.pumpWidget(YorunoApp(state: day));
       await tester.pump();
-      expect(find.text('書かなくていい。話せば今日は終わる'), findsOneWidget);
+      expect(find.text('書かなくていい。話せば今日は終わる'), findsNothing);
       expect(find.text('今日のことを、声で'), findsOneWidget);
 
       final night = await _state(DateTime(2026, 12, 3, 23, 0), manualNight: true);
@@ -107,7 +108,7 @@ void main() {
           find.byKey(const ValueKey('quiet-field')), '夜に静かに書いた。');
       await tester.tap(find.byKey(const ValueKey('quiet-save-button')));
       await tester.pump();
-      expect(find.text('保存したよ'), findsOneWidget);
+      expect(find.text('今日は終わり'), findsOneWidget);
       expect(find.text('今日の画面に戻る'), findsNothing);
       expect(find.text('今日の1枚を見る'), findsNothing);
     });
@@ -122,8 +123,50 @@ void main() {
           find.byKey(const ValueKey('quiet-field')), '昼に書いた。');
       await tester.tap(find.byKey(const ValueKey('quiet-save-button')));
       await tester.pump();
-      expect(find.text('保存したよ'), findsOneWidget);
+      expect(find.text('今日は終わり'), findsOneWidget);
       expect(find.text('今日の画面に戻る'), findsOneWidget);
+    });
+  });
+
+  group('1枚の紙：色と形の役割', () {
+    for (final night in [false, true]) {
+      test('灯りの橙は部品の既定色へ漏れない（夜=$night）', () {
+        final c = buildKamiToAkariTheme(night: night).colorScheme;
+        const lantern = [YorunoColors.lanternLight, YorunoColors.lanternDeep];
+        for (final color in [c.primary, c.secondary, c.secondaryContainer]) {
+          expect(lantern, isNot(contains(color)));
+        }
+      });
+
+      test('保存ボタンの文字は朱の上で 4.5:1 以上（夜=$night）', () {
+        final c = buildKamiToAkariTheme(night: night).colorScheme;
+        expect(contrastRatio(c.onPrimary, c.primary), greaterThanOrEqualTo(4.5));
+      });
+
+      test('補助の文字は紙の上で 4.5:1 以上（夜=$night）', () {
+        final c = buildKamiToAkariTheme(night: night).colorScheme;
+        final quiet =
+            Color.alphaBlend(c.onSurface.withValues(alpha: 0.75), c.surface);
+        expect(contrastRatio(quiet, c.surface), greaterThanOrEqualTo(4.5));
+      });
+    }
+
+    testWidgets('同じ文は題と要約に2回並ばず、題から出所へ飛べる', (tester) async {
+      final state = await _state(DateTime(2026, 12, 3, 14, 0));
+      await state.store.addFragment(Fragment(
+        id: 'a',
+        createdAt: DateTime(2026, 12, 3, 13, 30),
+        source: FragmentSource.voice,
+        rawText: '買い物に行った。',
+      ));
+      await tester.pumpWidget(MaterialApp(
+        home: Scaffold(body: SheetView(sheet: state.store.sheets.single)),
+      ));
+      await tester.pump();
+      expect(find.textContaining('買い物に行った'), findsOneWidget);
+      await tester.tap(find.byKey(const ValueKey('summary-a-0')));
+      await tester.pumpAndSettle();
+      expect(find.text('話したまま'), findsOneWidget);
     });
   });
 

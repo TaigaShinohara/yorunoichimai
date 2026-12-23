@@ -96,7 +96,8 @@ void main() {
       id: 'a',
       createdAt: DateTime(2026, 12, 3, 21, 30),
       source: FragmentSource.voice,
-      rawText: '買い物に行った。料理を作った。',
+      // 要約は3文まで。それより多い文が「出来事」欄に出る。
+      rawText: '買い物に行った。料理を作った。洗濯をした。掃除。',
     ));
     await tester.pumpWidget(MaterialApp(
         home: Scaffold(body: SheetView(sheet: state.store.sheets.single))));
@@ -105,7 +106,7 @@ void main() {
         tester.getSize(find.byKey(const ValueKey('summary-a-0'))).height,
         greaterThanOrEqualTo(48));
     expect(
-        tester.getSize(find.byKey(const ValueKey('section-出来事-a-0'))).height,
+        tester.getSize(find.byKey(const ValueKey('section-出来事-a-3'))).height,
         greaterThanOrEqualTo(48));
   });
 
@@ -191,7 +192,7 @@ void main() {
     );
     await tester.tap(find.byKey(const ValueKey('quiet-save-button')));
     await tester.pump();
-    expect(find.text('保存したよ'), findsOneWidget);
+    expect(find.text('今日は終わり'), findsOneWidget);
     expect(state.store.sheets.length, 1);
     expect(state.store.sheets.single.fragments.single.source, FragmentSource.quiet);
   });
@@ -220,7 +221,7 @@ void main() {
     expect(field.controller?.text, '今日は買い物に行った。楽しかった。');
     await tester.tap(find.byKey(const ValueKey('save-button')));
     await tester.pump();
-    expect(find.text('保存したよ'), findsOneWidget);
+    expect(find.text('今日は終わり'), findsOneWidget);
     expect(state.store.metrics.mainStarts, 1);
     expect(state.store.metrics.mainSaved, 1);
     final fragment = state.store.sheets.single.fragments.single;
@@ -338,18 +339,18 @@ void main() {
     await tester.pump();
     // 表は要約層。「原文」はまだ見えない。
     expect(find.byKey(const ValueKey('flip-to-original')), findsOneWidget);
-    expect(find.text('原文'), findsNothing);
+    expect(find.text('話したまま'), findsNothing);
     expect(find.textContaining('買い物に行った'), findsWidgets);
     // めくると原文層になる。
     await tester.tap(find.byKey(const ValueKey('flip-to-original')));
     await tester.pumpAndSettle();
-    expect(find.text('原文'), findsOneWidget);
+    expect(find.text('話したまま'), findsOneWidget);
     expect(find.textContaining('買い物に行った'), findsWidgets);
     // 戻ると表に戻る。
     await tester.tap(find.byKey(const ValueKey('flip-to-summary')));
     await tester.pumpAndSettle();
     expect(find.byKey(const ValueKey('flip-to-original')), findsOneWidget);
-    expect(find.text('原文'), findsNothing);
+    expect(find.text('話したまま'), findsNothing);
   });
 
   testWidgets('今日の1枚：原文層には整形前の原文そのままが出る／出来事欄がある（I-01/I-06）', (tester) async {
@@ -358,18 +359,20 @@ void main() {
       id: 'a',
       createdAt: DateTime(2026, 12, 3, 21, 30),
       source: FragmentSource.voice,
-      rawText: 'えーと、買い物に行った。料理を作った。',
+      rawText: 'えーと、買い物に行った。料理を作った。洗濯をした。掃除。',
     ));
     await tester.pumpWidget(MaterialApp(home: Scaffold(body: SheetView(sheet: state.store.sheets.single))));
     await tester.pump();
     // 表に「出来事」欄がある
     expect(find.text('出来事'), findsOneWidget);
     // 本文の行もタップできる（I-07）。タップで裏へめくって原文へ飛ぶ
-    expect(find.byKey(const ValueKey('section-出来事-a-0')), findsOneWidget);
-    await tester.tap(find.byKey(const ValueKey('section-出来事-a-0')));
+    expect(find.byKey(const ValueKey('section-出来事-a-3')), findsOneWidget);
+    // 題と要約に出ている文は、欄で繰り返さない
+    expect(find.byKey(const ValueKey('section-出来事-a-0')), findsNothing);
+    await tester.tap(find.byKey(const ValueKey('section-出来事-a-3')));
     await tester.pump(const Duration(milliseconds: 400));
     await tester.pump(const Duration(milliseconds: 400));
-    expect(find.text('原文'), findsOneWidget);
+    expect(find.text('話したまま'), findsOneWidget);
     // 原文層は言い淀みを含んだ原文そのまま（整形文ではない）
     expect(find.textContaining('えーと、買い物に行った。'), findsOneWidget);
   });
@@ -395,10 +398,10 @@ void main() {
     await tester.scrollUntilVisible(find.byKey(const ValueKey('review-2026-12-03')), 120, scrollable: find.byType(Scrollable).first);
     await tester.pump();
     expect(find.byKey(const ValueKey('review-2026-12-03')), findsOneWidget);
-    expect(find.textContaining('今週のまとめ（各日の抽出）'), findsNothing);
+    expect(find.byKey(const ValueKey('week-summary')), findsNothing);
     await tester.scrollUntilVisible(find.byKey(const ValueKey('week-summary-button')), 120, scrollable: find.byType(Scrollable).first);
     await tester.tap(find.byKey(const ValueKey('week-summary-button')));
     await tester.pump();
-    expect(find.textContaining('今週のまとめ（各日の抽出）'), findsOneWidget);
+    expect(find.byKey(const ValueKey('week-summary')), findsOneWidget);
   });
 }

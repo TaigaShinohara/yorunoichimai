@@ -589,7 +589,7 @@ class OnDeviceAiBackend {
       case OnDeviceStatus.needsDownload:
         lifecycle = OnDeviceLifecycle.downloadable;
         if (!allowDownload) {
-          throw const OnDeviceException('振り返りの「端末AI」でモデルを準備してください。');
+          throw const OnDeviceException('「設定」の「文の整え方」で準備してください。');
         }
         lifecycle = OnDeviceLifecycle.downloading;
         await _client.downloadModel().timeout(downloadTimeout);
@@ -605,7 +605,7 @@ class OnDeviceAiBackend {
           throw OnDeviceException(
             '$onDeviceServiceNameの状態を確認できませんでした。'
             '状態が取れなくても生成できる場合があるため、'
-            '振り返りの「端末AI」で「生成を試す」を押して確認してください。'
+            '「設定」の「文の整え方」で「試してみる」を押して確認してください。'
             '${check.message.isEmpty ? '' : '（${check.message}）'}',
           );
         }
