@@ -41,10 +41,14 @@ class TodayScreen extends StatefulWidget {
     super.key,
     required this.state,
     required this.onOpenSheet,
+    this.visit = 0,
   });
 
   final AppState state;
   final void Function(String dayKey) onOpenSheet;
+
+  /// 「今日」を開き直すたびに増える数。増えたら、保存後の画面を閉じる。
+  final int visit;
 
   @override
   State<TodayScreen> createState() => _TodayScreenState();
@@ -126,6 +130,9 @@ class _TodayScreenState extends State<TodayScreen> {
   /// いま保存した1枚の日（6:00を跨いでも、話し始めた日を指す。U3-11）。
   String _savedDayKey = '';
 
+  /// 保存した時点の日。日が変わったら、保存後の画面を閉じる。
+  String _savedOn = '';
+
   /// 音声だけを残す録音中か（認識を併用しない経路。U3-06）。
   bool _audioOnlyMode = false;
 
@@ -185,6 +192,20 @@ class _TodayScreenState extends State<TodayScreen> {
           break;
       }
     });
+  }
+
+  /// 保存後の画面は、開き直すか日が変わったら「話す」画面へ戻す。
+  /// 話している途中や書きかけには触らない。
+  @override
+  void didUpdateWidget(covariant TodayScreen oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (_phase != _Phase.saved) return;
+    if (widget.visit == oldWidget.visit &&
+        _savedOn == dayKeyFor(_app.clock())) {
+      return;
+    }
+    _phase = _Phase.idle;
+    unawaited(_loadIdleChips());
   }
 
   @override
@@ -629,6 +650,7 @@ class _TodayScreenState extends State<TodayScreen> {
     setState(() {
       _savedAudioOnly = true;
       _savedDayKey = dayKeyFor(fragment.createdAt);
+      _savedOn = dayKeyFor(_app.clock());
       _phase = _Phase.saved;
     });
     if (_isFirstSheet) unawaited(HapticFeedback.successNotification());
@@ -838,6 +860,7 @@ class _TodayScreenState extends State<TodayScreen> {
     setState(() {
       _savedAudioOnly = false;
       _savedDayKey = dayKeyFor(fragment.createdAt);
+      _savedOn = dayKeyFor(_app.clock());
       _phase = _Phase.saved;
     });
     if (_isFirstSheet) unawaited(HapticFeedback.successNotification());
@@ -878,6 +901,7 @@ class _TodayScreenState extends State<TodayScreen> {
     setState(() {
       _savedAudioOnly = false;
       _savedDayKey = dayKeyFor(fragment.createdAt);
+      _savedOn = dayKeyFor(_app.clock());
       _phase = _Phase.saved;
     });
     if (_isFirstSheet) unawaited(HapticFeedback.successNotification());
@@ -1410,7 +1434,7 @@ class _TodayScreenState extends State<TodayScreen> {
               ),
               // 夜は「保存したら、それ以上何も開かずに終わる」。
               // 1枚への入口も、今日の画面へ戻るボタンも、夜は出さない（I-03／M-14）。
-              // 移動が要るときは下部ナビが常にあるので、行き止まりにはならない。
+              // 続きを話したいときは、下の「今日」を押すか、開き直すと戻る。
               Column(
                 children: [
                   if (!night) ...[

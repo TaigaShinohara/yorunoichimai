@@ -107,6 +107,10 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
   int _tab = 0;
   String? _sheetDayKey;
 
+  /// 「今日」を開いた回数。押し直しと、アプリを開き直したときに増やす。
+  int _todayVisit = 0;
+  bool _wasHidden = false;
+
   @override
   void initState() {
     super.initState();
@@ -121,9 +125,15 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
 
   @override
   void didChangeAppLifecycleState(AppLifecycleState lifecycle) {
+    if (lifecycle == AppLifecycleState.hidden) _wasHidden = true;
     // アプリ復帰時にも充電状態を読み直して夜仕様を再評価する（I-04）。
     if (lifecycle == AppLifecycleState.resumed) {
       widget.state.refreshDevice();
+      // 通知を見ただけ（inactive）では戻さない。いったん閉じて開いたときだけ。
+      if (_wasHidden) {
+        _wasHidden = false;
+        setState(() => _todayVisit++);
+      }
     }
   }
 
@@ -160,7 +170,11 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
                 child: IndexedStack(
                   index: effectiveTab,
                   children: [
-                    TodayScreen(state: state, onOpenSheet: _openSheet),
+                    TodayScreen(
+                      state: state,
+                      onOpenSheet: _openSheet,
+                      visit: _todayVisit,
+                    ),
                     SheetScreen(state: state, dayKey: _sheetDayKey ?? todayKey),
                     ReviewScreen(sheets: state.store.sheets, now: state.clock(), state: state),
                   ],
@@ -176,6 +190,7 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
               // （U3-10：昨日の1枚を見た後もタブの表示が昨日のままに
               // ならないように。他日は1枚自身の日付表示で明示される）。
               if (_tab == 1) _sheetDayKey = null;
+              if (_tab == 0) _todayVisit++;
             }),
             destinations: [
               for (final t in tabs)
