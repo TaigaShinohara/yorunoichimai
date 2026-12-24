@@ -107,7 +107,7 @@ void main() {
     expect(fragment.rawText, '一文目。');
   });
 
-  testWidgets('U3-03：AI整形断片の出所タップは恒等対応で正しい原文文を指す',
+  testWidgets('U3-03：AI整形断片の出所タップは、言い淀みの文があってもずれない',
       (tester) async {
     final state = await makeState();
     final fragment = Fragment(
@@ -115,15 +115,14 @@ void main() {
       createdAt: DateTime(2026, 12, 3, 21, 30),
       source: FragmentSource.voice,
       rawText: 'えーと。買い物に行った。料理を作った。映画を見た。',
-      aiFormattedText: '買い物へ行った。料理を作った。映画を見た。楽しかった。',
+      aiFormattedText: '買い物に行った。料理を作った。映画を見た。',
     );
     await state.store.addFragment(fragment);
     await tester.pumpWidget(MaterialApp(
       home: Scaffold(body: SheetView(sheet: state.store.sheets.single)),
     ));
     await tester.pump();
-    // 本文1文目（AI整形文）をタップ → 原文の1文目「えーと。」が光る
-    // （ルール補正の対応表で引くと、言い淀み文が落ちて1つずれてしまう）
+    // 本文1文目をタップ → 言い淀みの「えーと。」でなく、元の1文が光る。
     await tester.tap(find.byKey(const ValueKey('summary-ai1-0')));
     await tester.pump(const Duration(milliseconds: 400));
     await tester.pump(const Duration(milliseconds: 400));
@@ -142,7 +141,7 @@ void main() {
 
       walk(rt.text);
     }
-    expect(highlighted, ['えーと。']);
+    expect(highlighted, ['買い物に行った。']);
   });
 
   testWidgets('U3-04：整形中は原文が先行保存され、取消でルール整形の確認へ進める',

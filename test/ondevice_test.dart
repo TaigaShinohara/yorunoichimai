@@ -213,13 +213,13 @@ void main() {
       expect(r.ok, isFalse);
     });
 
-    test('文の数が変わったら不採用', () {
+    test('原文の文の区切りが消えたら不採用', () {
       final r = check(
         '今日は買い物に行った。明日は休みだ。',
         '今日は買い物に行った、明日は休みだ。',
       );
       expect(r.ok, isFalse);
-      expect(r.reason, contains('文の数'));
+      expect(r.reason, contains('文の区切り'));
     });
 
     test('全角数字と半角数字は同じ数値として扱う', () {
