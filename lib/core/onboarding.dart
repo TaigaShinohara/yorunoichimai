@@ -97,7 +97,11 @@ OnboardingValue valueFor(OnboardingPage page, OnboardingConcern? concern) {
         _ => (heading: 'わからないままで、大丈夫', note: 'まずは今夜、ひとことだけ試してみましょう。'),
       };
     case OnboardingPage.identity:
-      return (heading: '話せば、今日が1枚に残る', note: '寝る前に、30秒から3分だけ。');
+      // 目指す体験の言葉（正本は docs/CONCEPT_v1.md）。毎晩使う画面には出さない。
+      return (
+        heading: '今日を、話して、\n置いて、眠る。',
+        note: '寝る前の30秒から3分が、1枚に残ります。',
+      );
     case OnboardingPage.value1:
     case OnboardingPage.value2:
       return switch (valueFor(page, concern)) {
