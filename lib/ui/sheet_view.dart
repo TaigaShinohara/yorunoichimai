@@ -36,7 +36,7 @@ String formatPaperDate(DateTime d) => formatSheetDateLabel(d).split('年').last;
 }
 
 /// 紙に残る自分の言葉。確認画面では題と要約、「今日の1枚」では [whole] で
-/// 全文を話した順に並べる。要約の文は濃い墨、ほかの文は少し淡い墨で書く。
+/// 全文を話した順に、同じ濃さで並べる。
 /// [onTapLine] を渡すと、押した文の出所へ飛べる。
 class SheetWords extends StatelessWidget {
   const SheetWords({
@@ -53,9 +53,6 @@ class SheetWords extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final words = sheetWords(sheet, whole: whole);
-    final summary = {
-      for (final l in sheet.summaryLines()) (l.fragmentId, l.sentenceIndex),
-    };
     final source = words.source;
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -74,7 +71,6 @@ class SheetWords extends StatelessWidget {
           PaperLine(
             key: ValueKey('line-${line.fragmentId}-${line.sentenceIndex}'),
             text: line.text,
-            quiet: !summary.contains((line.fragmentId, line.sentenceIndex)),
             onTap: onTapLine == null ? null : () => onTapLine!(line),
           ),
       ],
@@ -88,13 +84,11 @@ class PaperLine extends StatelessWidget {
     super.key,
     required this.text,
     this.size = 20,
-    this.quiet = false,
     this.onTap,
   });
 
   final String text;
   final double size;
-  final bool quiet;
   final VoidCallback? onTap;
 
   @override
@@ -107,7 +101,7 @@ class PaperLine extends StatelessWidget {
         child: Align(
           alignment: Alignment.centerLeft,
           heightFactor: 1,
-          child: Text(text, style: handStyle(context, size: size, quiet: quiet)),
+          child: Text(text, style: handStyle(context, size: size)),
         ),
       ),
     );

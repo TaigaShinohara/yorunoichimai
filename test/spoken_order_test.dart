@@ -41,13 +41,17 @@ void main() {
     }
   });
 
-  testWidgets('要約に選ばれた文だけ濃い墨で、題の文は繰り返さない', (tester) async {
+  testWidgets('要約に選ばれた文があっても同じ濃さで、題の文は繰り返さない', (tester) async {
     final shown = await lines(tester, [
       fragment('a', 21, '雨だった。会議で疲れた。でもカレーがおいしかった。寝る。',
           chosen: [2]),
     ]);
     expect(shown.map((l) => l.text),
         ['雨だった', '会議で疲れた。', 'でもカレーがおいしかった。', '寝る。']);
-    expect(shown.skip(1).map((l) => l.quiet), [true, false, true]);
+    final colors = {
+      for (final line in shown)
+        tester.widget<Text>(find.text(line.text)).style!.color,
+    };
+    expect(colors, hasLength(1));
   });
 }
