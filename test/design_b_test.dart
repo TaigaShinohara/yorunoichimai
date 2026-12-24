@@ -166,7 +166,7 @@ void main() {
       ));
       await tester.pump();
       expect(find.textContaining('買い物に行った'), findsOneWidget);
-      await tester.tap(find.byKey(const ValueKey('summary-a-0')));
+      await tester.tap(find.byKey(const ValueKey('line-a-0')));
       await tester.pumpAndSettle();
       expect(find.text('話したまま'), findsOneWidget);
     });

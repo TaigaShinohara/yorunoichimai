@@ -48,7 +48,7 @@ void main() {
 
     await tester.tap(find.text('今日の1枚'));
     await settle();
-    final second = find.byKey(ValueKey('summary-${fragment.id}-1'));
+    final second = find.byKey(ValueKey('line-${fragment.id}-1'));
     await tester.ensureVisible(second);
     await tester.tap(second);
     await settle();

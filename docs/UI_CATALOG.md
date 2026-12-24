@@ -13,7 +13,7 @@
 | ContextChips | 天気などの付箋と、出典・時刻 | 操作できる選択肢 | 同上 |
 | PaperRow | 一覧の1行（振り返り・設定・選択肢） | 紙の上の文 | 同上 |
 | PaperPage | 奥の画面の土台（過去の1枚・設定） | 下部ナビの3画面 | 同上 |
-| SheetWords / PaperLine | 題と要約。押すと出所へ飛べる一文 | アプリの案内文 | `lib/ui/sheet_view.dart` |
+| SheetWords / PaperLine | 題と要約、または題と話した順の全文（`whole`）。押すと出所へ飛べる一文 | アプリの案内文 | `lib/ui/sheet_view.dart` |
 | OnboardingScreen | 初回の案内の土台。紙・見出し・補足・操作の並びと進み具合 | 使い始めたあとの画面 | `lib/ui/onboarding_screen.dart` |
 | OnboardingScene | 案内の絵。本物の部品の見本で、押せない | 案内の外 | `lib/ui/onboarding_scenes.dart` |
 | FilledButton | 保存 | 保存以外 | テーマ |

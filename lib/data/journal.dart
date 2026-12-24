@@ -154,6 +154,13 @@ class DaySheet {
     return makeTitle(first.bodyText);
   }
 
+  /// すべての文を、話した順に並べたもの（出所つき）。
+  List<SheetSummaryLine> get allLines => [
+        for (final f in fragments)
+          for (final (i, text) in splitSentences(f.bodyText).indexed)
+            SheetSummaryLine(text: text, fragmentId: f.id, sentenceIndex: i),
+      ];
+
   /// 抽出型要約（出所つき）。断片をまたいで最大3行。
   /// sentenceIndex はその断片の本文（bodyText）の文番号。
   /// 端末AIが文番号を選んだ断片があれば、その選択を優先する
@@ -161,15 +168,12 @@ class DaySheet {
   /// 利用者が編集した断片のAI選択は、文対応がずれるため使わない。
   List<SheetSummaryLine> summaryLines({int maxLines = 3}) {
     // 全文を通し番号の文リストにしてから抽出する。
-    final all = <SheetSummaryLine>[];
+    final all = allLines;
     // 端末AIが選んだ文（通し番号）。1件でもあればAI選択を正とする。
     final aiChosen = <int>{};
     var offset = 0;
     for (final f in fragments) {
       final sentences = splitSentences(f.bodyText);
-      for (var i = 0; i < sentences.length; i++) {
-        all.add(SheetSummaryLine(text: sentences[i], fragmentId: f.id, sentenceIndex: i));
-      }
       final ai = f.aiSummaryIndices;
       if (ai != null && f.editedText == null) {
         for (final i in ai) {

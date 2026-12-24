@@ -234,38 +234,3 @@ String makeTitle(String correctedText) {
   }
   return title;
 }
-
-/// 本文の欄分け（すべて発話からの抽出のみ。欄が空なら出さない）。
-class TextSections {
-  const TextSections({this.events = const [], this.feelings = const [], this.tomorrow = const []});
-  final List<SummaryLine> events;
-  final List<SummaryLine> feelings;
-  final List<SummaryLine> tomorrow;
-
-  bool get isEmpty => events.isEmpty && feelings.isEmpty && tomorrow.isEmpty;
-}
-
-const _feelingMarkers = [
-  '疲れ', 'うれし', '嬉し', 'しんど', 'つら', '辛か', '楽しか', '悲し',
-  '不安', 'ほっと', 'すっきり', '眠', 'だる', '重か', '軽くな',
-];
-
-/// 文を「出来事／気持ち／明日へ一言」に振り分ける（キーワードによる抽出）。
-TextSections extractSections(String correctedText) {
-  final sentences = splitSentences(correctedText);
-  final events = <SummaryLine>[];
-  final feelings = <SummaryLine>[];
-  final tomorrow = <SummaryLine>[];
-  for (var i = 0; i < sentences.length; i++) {
-    final s = sentences[i];
-    final line = SummaryLine(text: s, sentenceIndex: i);
-    if (s.contains('明日')) {
-      tomorrow.add(line);
-    } else if (_feelingMarkers.any(s.contains)) {
-      feelings.add(line);
-    } else {
-      events.add(line);
-    }
-  }
-  return TextSections(events: events, feelings: feelings, tomorrow: tomorrow);
-}

@@ -1,7 +1,6 @@
 import 'package:flutter/material.dart';
 
 import '../core/source_match.dart';
-import '../core/text_formatter.dart';
 import '../data/journal.dart';
 import '../services/audio_service.dart';
 import 'kami_to_akari.dart';
@@ -16,12 +15,12 @@ String formatSheetDateLabel(DateTime d) {
 /// 紙の頭に書く日付（例：12月3日（木））。
 String formatPaperDate(DateTime d) => formatSheetDateLabel(d).split('年').last;
 
-/// 1枚の題と、その下に並べる要約の行。
-/// 題は最初の一文から作るため、要約にも同じ文があると2回並んでしまう。
+/// 1枚の題と、その下に並べる行（要約。[whole] なら話した順の全文）。
+/// 題は最初の一文から作るため、下にも同じ文があると2回並んでしまう。
 /// 同じ文なら題に一本化し、[source] に出所を持たせる。
 ({String title, SheetSummaryLine? source, List<SheetSummaryLine> rest})
-    sheetWords(DaySheet sheet) {
-  final lines = sheet.summaryLines();
+    sheetWords(DaySheet sheet, {bool whole = false}) {
+  final lines = whole ? sheet.allLines : sheet.summaryLines();
   final title = sheet.title;
   final same = lines.indexWhere(
     (l) => l.text.replaceAll(RegExp(r'[。！？!?]+$'), '') == title,
@@ -36,17 +35,27 @@ String formatPaperDate(DateTime d) => formatSheetDateLabel(d).split('年').last;
   );
 }
 
-/// 紙に残る自分の言葉：題と要約。確認画面と「今日の1枚」で同じものを使う。
+/// 紙に残る自分の言葉。確認画面では題と要約、「今日の1枚」では [whole] で
+/// 全文を話した順に並べる。要約の文は濃い墨、ほかの文は少し淡い墨で書く。
 /// [onTapLine] を渡すと、押した文の出所へ飛べる。
 class SheetWords extends StatelessWidget {
-  const SheetWords({super.key, required this.sheet, this.onTapLine});
+  const SheetWords({
+    super.key,
+    required this.sheet,
+    this.whole = false,
+    this.onTapLine,
+  });
 
   final DaySheet sheet;
+  final bool whole;
   final void Function(SheetSummaryLine line)? onTapLine;
 
   @override
   Widget build(BuildContext context) {
-    final words = sheetWords(sheet);
+    final words = sheetWords(sheet, whole: whole);
+    final summary = {
+      for (final l in sheet.summaryLines()) (l.fragmentId, l.sentenceIndex),
+    };
     final source = words.source;
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -55,7 +64,7 @@ class SheetWords extends StatelessWidget {
           Text(words.title, style: handStyle(context, size: 28))
         else
           PaperLine(
-            key: ValueKey('summary-${source.fragmentId}-${source.sentenceIndex}'),
+            key: ValueKey('line-${source.fragmentId}-${source.sentenceIndex}'),
             text: words.title,
             size: 28,
             onTap: onTapLine == null ? null : () => onTapLine!(source),
@@ -63,8 +72,9 @@ class SheetWords extends StatelessWidget {
         if (words.rest.isNotEmpty) const SizedBox(height: YorunoSpace.s),
         for (final line in words.rest)
           PaperLine(
-            key: ValueKey('summary-${line.fragmentId}-${line.sentenceIndex}'),
+            key: ValueKey('line-${line.fragmentId}-${line.sentenceIndex}'),
             text: line.text,
+            quiet: !summary.contains((line.fragmentId, line.sentenceIndex)),
             onTap: onTapLine == null ? null : () => onTapLine!(line),
           ),
       ],
@@ -74,10 +84,17 @@ class SheetWords extends StatelessWidget {
 
 /// 紙の上の一文。押せる行として48dpの高さを確保する（M-05）。
 class PaperLine extends StatelessWidget {
-  const PaperLine({super.key, required this.text, this.size = 20, this.onTap});
+  const PaperLine({
+    super.key,
+    required this.text,
+    this.size = 20,
+    this.quiet = false,
+    this.onTap,
+  });
 
   final String text;
   final double size;
+  final bool quiet;
   final VoidCallback? onTap;
 
   @override
@@ -90,7 +107,7 @@ class PaperLine extends StatelessWidget {
         child: Align(
           alignment: Alignment.centerLeft,
           heightFactor: 1,
-          child: Text(text, style: handStyle(context, size: size)),
+          child: Text(text, style: handStyle(context, size: size, quiet: quiet)),
         ),
       ),
     );
@@ -220,7 +237,7 @@ class _SheetViewState extends State<SheetView> {
     );
   }
 
-  /// 表：要約層。題・要約・欄が、自分の言葉として紙に並ぶ。
+  /// 表：要約層。題と、話した順の文が、自分の言葉として紙に並ぶ。
   Widget _buildFrontSide(BuildContext context) {
     final sheet = widget.sheet;
     final audioOnly =
@@ -242,9 +259,9 @@ class _SheetViewState extends State<SheetView> {
               // 出所タップは柱2の核の操作（M-05）。
               SheetWords(
                 sheet: sheet,
+                whole: true,
                 onTapLine: (l) => _jumpToSource(l.fragmentId, l.sentenceIndex),
               ),
-              ..._sectionWidgets(context),
               // 声だけの記録（認識は失敗したが声は残った夜。U3-06）。
               if (audioOnly) ...[
                 const SizedBox(height: YorunoSpace.m),
@@ -320,61 +337,6 @@ class _SheetViewState extends State<SheetView> {
           label: const Text('1枚に戻る'),
         ),
       ],
-    );
-  }
-
-  /// 断片ごとに欄分けし、欄（出来事→気持ち→明日へ一言）の順に並べる。
-  /// 題と要約にもう出ている文は繰り返さない。
-  List<Widget> _sectionWidgets(BuildContext context) {
-    final shown = {
-      for (final l in widget.sheet.summaryLines()) (l.fragmentId, l.sentenceIndex),
-    };
-    final events = <SheetSummaryLine>[];
-    final feelings = <SheetSummaryLine>[];
-    final tomorrow = <SheetSummaryLine>[];
-    for (final f in widget.sheet.fragments) {
-      final sections = extractSections(f.bodyText);
-      SheetSummaryLine conv(SummaryLine l) => SheetSummaryLine(
-            text: l.text,
-            fragmentId: f.id,
-            sentenceIndex: l.sentenceIndex,
-          );
-      Iterable<SheetSummaryLine> fresh(List<SummaryLine> lines) =>
-          lines.map(conv).where((l) => !shown.contains((l.fragmentId, l.sentenceIndex)));
-      events.addAll(fresh(sections.events));
-      feelings.addAll(fresh(sections.feelings));
-      tomorrow.addAll(fresh(sections.tomorrow));
-    }
-    if (events.isEmpty && feelings.isEmpty && tomorrow.isEmpty) {
-      return const [];
-    }
-    return [
-      _section(context, '出来事', events),
-      _section(context, '気持ち', feelings),
-      _section(context, '明日へ一言', tomorrow),
-    ];
-  }
-
-  Widget _section(BuildContext context, String label, List<SheetSummaryLine> lines) {
-    if (lines.isEmpty) return const SizedBox.shrink();
-    final theme = Theme.of(context);
-    return Padding(
-      padding: const EdgeInsets.only(top: YorunoSpace.m),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          Text(
-            label,
-            style: theme.textTheme.bodyMedium?.copyWith(color: quietInk(context)),
-          ),
-          for (final line in lines)
-            PaperLine(
-              key: ValueKey('section-$label-${line.fragmentId}-${line.sentenceIndex}'),
-              text: line.text,
-              onTap: () => _jumpToSource(line.fragmentId, line.sentenceIndex),
-            ),
-        ],
-      ),
     );
   }
 

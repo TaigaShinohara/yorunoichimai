@@ -123,7 +123,7 @@ void main() {
     ));
     await tester.pump();
     // 本文1文目をタップ → 言い淀みの「えーと。」でなく、元の1文が光る。
-    await tester.tap(find.byKey(const ValueKey('summary-ai1-0')));
+    await tester.tap(find.byKey(const ValueKey('line-ai1-0')));
     await tester.pump(const Duration(milliseconds: 400));
     await tester.pump(const Duration(milliseconds: 400));
     expect(find.text('話したまま'), findsOneWidget);
