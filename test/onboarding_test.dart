@@ -268,7 +268,7 @@ void main() {
     usePortrait(tester);
     await tester.pumpWidget(YorunoApp(state: onboardingState()));
     await walk(tester, until: OnboardingPage.identity);
-    final y = _headingY(tester, '話せば、今日が1枚に残る');
+    final y = _headingY(tester, '今日を、話して、\n置いて、眠る。');
     await nextPage(tester, OnboardingPage.identity);
     expect(_headingY(tester, '話さない夜が、あってもいい'), closeTo(y, 1));
   });
