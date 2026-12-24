@@ -96,17 +96,17 @@ void main() {
       id: 'a',
       createdAt: DateTime(2026, 12, 3, 21, 30),
       source: FragmentSource.voice,
-      // 要約は3文まで。それより多い文が「出来事」欄に出る。
+      // 要約は3文まで。それより多い文も下に並ぶ。
       rawText: '買い物に行った。料理を作った。洗濯をした。掃除。',
     ));
     await tester.pumpWidget(MaterialApp(
         home: Scaffold(body: SheetView(sheet: state.store.sheets.single))));
     await tester.pump();
     expect(
-        tester.getSize(find.byKey(const ValueKey('summary-a-0'))).height,
+        tester.getSize(find.byKey(const ValueKey('line-a-0'))).height,
         greaterThanOrEqualTo(48));
     expect(
-        tester.getSize(find.byKey(const ValueKey('section-出来事-a-3'))).height,
+        tester.getSize(find.byKey(const ValueKey('line-a-3'))).height,
         greaterThanOrEqualTo(48));
   });
 
@@ -354,7 +354,7 @@ void main() {
     expect(find.text('話したまま'), findsNothing);
   });
 
-  testWidgets('今日の1枚：原文層には整形前の原文そのままが出る／出来事欄がある（I-01/I-06）', (tester) async {
+  testWidgets('今日の1枚：原文層には整形前の原文そのままが出る／すべての文が読める（I-01/I-06）', (tester) async {
     final state = await makeState(tester);
     await state.store.addFragment(Fragment(
       id: 'a',
@@ -364,13 +364,11 @@ void main() {
     ));
     await tester.pumpWidget(MaterialApp(home: Scaffold(body: SheetView(sheet: state.store.sheets.single))));
     await tester.pump();
-    // 表に「出来事」欄がある
-    expect(find.text('出来事'), findsOneWidget);
     // 本文の行もタップできる（I-07）。タップで裏へめくって原文へ飛ぶ
-    expect(find.byKey(const ValueKey('section-出来事-a-3')), findsOneWidget);
-    // 題と要約に出ている文は、欄で繰り返さない
-    expect(find.byKey(const ValueKey('section-出来事-a-0')), findsNothing);
-    await tester.tap(find.byKey(const ValueKey('section-出来事-a-3')));
+    expect(find.byKey(const ValueKey('line-a-3')), findsOneWidget);
+    // 題になった文は、下で繰り返さない
+    expect(find.textContaining('買い物に行った'), findsOneWidget);
+    await tester.tap(find.byKey(const ValueKey('line-a-3')));
     await tester.pump(const Duration(milliseconds: 400));
     await tester.pump(const Duration(milliseconds: 400));
     expect(find.text('話したまま'), findsOneWidget);

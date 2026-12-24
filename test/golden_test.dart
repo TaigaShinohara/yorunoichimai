@@ -186,6 +186,24 @@ void main() {
     await expectLater(find.byType(SheetView), matchesGoldenFile('goldens/sheet.png'));
   });
 
+  testWidgets('golden: 今日の1枚（文が多い日は話した順）', (tester) async {
+    usePortrait(tester);
+    final state = await goldenState(DateTime(2026, 12, 3, 23, 0), manualNight: true);
+    await state.store.addFragment(Fragment(
+      id: 'long',
+      createdAt: DateTime(2026, 12, 3, 21, 30),
+      source: FragmentSource.voice,
+      rawText: '今日は朝から雨だった。会社に行くのが大変だった。午後は会議で疲れた。'
+          'でも夜ごはんのカレーがおいしかった。明日は休み。',
+    ));
+    await tester.pumpWidget(MaterialApp(
+      theme: buildKamiToAkariTheme(night: true),
+      home: Scaffold(body: SheetView(sheet: state.store.sheets.single)),
+    ));
+    await tester.pump();
+    await expectLater(find.byType(SheetView), matchesGoldenFile('goldens/sheet_long_night.png'));
+  });
+
   testWidgets('golden: 今日の1枚（夜仕様）', (tester) async {
     usePortrait(tester);
     final state = await goldenState(DateTime(2026, 12, 3, 23, 0), manualNight: true);
