@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 
+import '../core/source_match.dart';
 import '../core/text_formatter.dart';
 import '../data/journal.dart';
 import '../services/audio_service.dart';
@@ -121,9 +122,9 @@ class _SheetViewState extends State<SheetView> {
   final _fragmentKeys = <String, GlobalKey>{};
   String? _highlightFragmentId;
 
-  /// ハイライトする原文の文番号。null のときは断片全体を光らせる
-  /// （編集後の文で原文と1対1に対応づけられない場合）。
-  int? _highlightRawSentence;
+  /// 光らせる原文の範囲。null のときは断片全体を光らせる
+  /// （直した文で、元の言葉の場所が分からない場合）。
+  ({int start, int end})? _highlightRange;
 
   /// 表（要約層）が見えている間は false。裏（原文層）で true。
   bool _showOriginal = false;
@@ -169,42 +170,13 @@ class _SheetViewState extends State<SheetView> {
     return null;
   }
 
-  /// 本文（bodyText）の文番号から、原文（rawText）の文番号へ対応づける。
-  /// 対応づけられない場合は null（断片全体をハイライト）。
-  int? _rawSentenceIndex(Fragment fragment, int bodySentenceIndex) {
-    final rawSentences = splitSentences(fragment.rawText);
-    if (fragment.editedText == null && fragment.aiFormattedText != null) {
-      // AI整形文は恒等対応（U3-03）：検証ゲートが「文の数＝原文と一致＋
-      // 文ごとの照合」を採用条件にしているため、AI文 i は原文 i に対応する。
-      // ルール補正の対応表（言い淀みだけの文を落とす）で引くとずれる。
-      if (bodySentenceIndex < 0 || bodySentenceIndex >= rawSentences.length) {
-        return null;
-      }
-      return bodySentenceIndex;
-    }
-    if (fragment.editedText == null) {
-      // 未編集なら本文＝補正文。補正は文単位なので対応表で引ける。
-      final mapping = correctedSentenceSourceIndices(fragment.rawText);
-      if (bodySentenceIndex < 0 || bodySentenceIndex >= mapping.length) {
-        return null;
-      }
-      return mapping[bodySentenceIndex];
-    }
-    // 編集後の文は、原文に同じ文があればそこへ、なければ断片全体へ。
-    final bodySentences = splitSentences(fragment.bodyText);
-    if (bodySentenceIndex < 0 || bodySentenceIndex >= bodySentences.length) {
-      return null;
-    }
-    final idx = rawSentences.indexOf(bodySentences[bodySentenceIndex]);
-    return idx >= 0 ? idx : null;
-  }
-
   void _jumpToSource(String fragmentId, int bodySentenceIndex) {
     final fragment = _fragmentById(fragmentId);
     if (fragment == null) return;
     setState(() {
       _highlightFragmentId = fragmentId;
-      _highlightRawSentence = _rawSentenceIndex(fragment, bodySentenceIndex);
+      _highlightRange =
+          sourceRange(fragment.rawText, fragment.bodyText, bodySentenceIndex);
       // 表から呼んだ場合は裏へめくってから飛ぶ。
       _showOriginal = true;
     });
@@ -410,25 +382,31 @@ class _SheetViewState extends State<SheetView> {
     final key = _fragmentKeys.putIfAbsent(fragment.id, () => GlobalKey());
     final theme = Theme.of(context);
     // 原文層は rawText（認識・入力そのまま）を表示する（I-01）。
-    final sentences = splitSentences(fragment.rawText);
+    final raw = fragment.rawText;
     final isTargetFragment = fragment.id == _highlightFragmentId;
     final time =
         '${fragment.createdAt.hour.toString().padLeft(2, '0')}:${fragment.createdAt.minute.toString().padLeft(2, '0')}';
     final night = theme.brightness == Brightness.dark;
-    final spans = <TextSpan>[];
-    for (var i = 0; i < sentences.length; i++) {
-      final highlighted = isTargetFragment &&
-          (_highlightRawSentence == null || i == _highlightRawSentence);
-      spans.add(TextSpan(
-        text: sentences[i],
-        style: TextStyle(
-          // 光るのは灯りの橙。原文の文が灯った印になる。
-          backgroundColor: highlighted
-              ? YorunoColors.lanternLight.withValues(alpha: night ? 0.35 : 0.45)
-              : null,
-        ),
-      ));
-    }
+    final lit = isTargetFragment
+        ? _highlightRange ?? (start: 0, end: raw.length)
+        : (start: 0, end: 0);
+    final spans = [
+      for (final (start, end, on) in [
+        (0, lit.start, false),
+        (lit.start, lit.end, true),
+        (lit.end, raw.length, false),
+      ])
+        if (start < end)
+          TextSpan(
+            text: raw.substring(start, end),
+            style: TextStyle(
+              // 光るのは灯りの橙。元の言葉が灯った印になる。
+              backgroundColor: on
+                  ? YorunoColors.lanternLight.withValues(alpha: night ? 0.35 : 0.45)
+                  : null,
+            ),
+          ),
+    ];
     // 紙の中に箱を重ねない。細い線だけで区切る。
     return Container(
       key: key,

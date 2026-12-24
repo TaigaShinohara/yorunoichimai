@@ -6,9 +6,22 @@ import 'package:http/testing.dart';
 import 'package:yorunoichimai/core/day_boundary.dart';
 import 'package:yorunoichimai/core/metrics.dart';
 import 'package:yorunoichimai/core/night_mode.dart';
+import 'package:yorunoichimai/core/source_match.dart';
 import 'package:yorunoichimai/core/text_formatter.dart';
 import 'package:yorunoichimai/data/journal.dart';
 import 'package:yorunoichimai/data/weather.dart';
+
+/// 整えた各文について、光らせる元の言葉。
+List<String?> sources(String raw) {
+  final body = correctText(raw);
+  return [
+    for (var i = 0; i < splitSentences(body).length; i++)
+      switch (sourceRange(raw, body, i)) {
+        final r? => raw.substring(r.start, r.end),
+        null => null,
+      },
+  ];
+}
 
 void main() {
   group('補正（言い淀み除去）', () {
@@ -335,11 +348,9 @@ void main() {
       expect(restored.editedText, isNull);
     });
 
-    test('補正後の文番号から原文の文番号へ対応づけられる', () {
-      expect(
-        correctedSentenceSourceIndices('えーと、買い物に行った。あのー、料理を作った。映画を見た。'),
-        [0, 1, 2],
-      );
+    test('整えた文から、元の言葉の場所が分かる', () {
+      expect(sources('えーと、買い物に行った。あのー、料理を作った。映画を見た。'),
+          ['えーと、買い物に行った。', 'あのー、料理を作った。', '映画を見た。']);
     });
 
     group('N-02 「。。」を含む原文の出所照合', () {
@@ -350,14 +361,12 @@ void main() {
         );
       });
 
-      test('対応表が「。」だけの空文を飛ばして正しい原文の文を指す', () {
-        const raw = '今日は買い物に行った。。明日も頑張る。';
-        // 原文の文は [買い物に行った。, 。, 明日も頑張る。] の3つ。
-        // 補正後の2文目は原文の3文目（インデックス2）を指すこと。
-        expect(correctedSentenceSourceIndices(raw), [0, 2]);
+      test('「。」だけの空文を飛ばして、正しい元の文を指す', () {
+        expect(sources('今日は買い物に行った。。明日も頑張る。'),
+            ['今日は買い物に行った。。', '明日も頑張る。']);
       });
 
-      test('文頭・文末の「。。」でも対応表と補正後の文数が一致する', () {
+      test('文頭・文末の「。。」でも、整えた文と元の文がそろう', () {
         for (final raw in [
           '。。今日は買い物。',
           '今日は買い物に行った。。',
@@ -365,17 +374,11 @@ void main() {
           'えーと。。今日は買い物に行った。',
           'すごい！！今日は楽しかった。',
         ]) {
-          final indices = correctedSentenceSourceIndices(raw);
-          final correctedSentences = splitSentences(correctText(raw));
-          expect(indices.length, correctedSentences.length, reason: raw);
-          // 対応表が指す原文の文を補正すると、補正後の各文と一致すること
-          final rawSentences = splitSentences(raw);
-          for (var i = 0; i < indices.length; i++) {
-            expect(
-              correctText(rawSentences[indices[i]]),
-              correctedSentences[i],
-              reason: raw,
-            );
+          final corrected = splitSentences(correctText(raw));
+          final from = sources(raw);
+          expect(from.length, corrected.length, reason: raw);
+          for (var i = 0; i < from.length; i++) {
+            expect(correctText(from[i]!), startsWith(corrected[i]), reason: raw);
           }
         }
       });

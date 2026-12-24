@@ -1,16 +1,13 @@
 /// 端末AI整形の検証ゲート（コンセプト柱2「自分の言葉が正本」の担保）。
 ///
-/// 端末AIが返した整形文は、このゲートを通った場合だけ採用する。
-/// 照合は文単位の機械チェックに留める（意味の書き換え検出まではしない）：
-/// - 文の数が原文と一致すること（分けたりまとめたりした整形は採用しない）
-/// - 文ごとに対応づけ、次が原文と多重集合として一致すること
-///   - 数値（単位つきを含む。例：3時、2冊、500円、12月3日）
-///   - 否定表現の出現回数（ない／なかった／ず／ぬ／ません 等）
-///   - 固有名詞の近似としてのカタカナ連続と英字連続
-/// 1つでも食い違えば整形文全体を採用せず、ルール整形へ倒す。
-/// 句読点・改行・フィラー除去だけの変更は、対象語に触れないので通る。
+/// 端末AIが返した文は、原文から次の2つだけで作れる場合に限って採用する：
+/// - 言い淀みを抜く
+/// - 句読点と改行を整える（句点の無い文を分けるのも含む）
+/// 足した言葉・言い換え・消えた言葉が1字でもあれば、全体を採用せず
+/// ルール整形へ倒す。原文にあった文の区切りも消させない。
 library;
 
+import 'source_match.dart';
 import 'text_formatter.dart';
 
 class GateResult {
@@ -48,22 +45,6 @@ int _negationCount(String sentence) {
       .length;
 }
 
-/// カタカナ連続（固有名詞・外来語の近似）。2文字以上を対象にする。
-List<String> _katakanaRuns(String sentence) {
-  return [
-    for (final m in RegExp(r'[ァ-ヶ][ァ-ヶー・]+').allMatches(sentence))
-      m.group(0)!,
-  ];
-}
-
-/// 英字連続（固有名詞の近似）。2文字以上、大文字小文字は区別しない。
-List<String> _alphaRuns(String sentence) {
-  return [
-    for (final m in RegExp(r'[A-Za-z]{2,}').allMatches(sentence))
-      m.group(0)!.toLowerCase(),
-  ];
-}
-
 bool _sameMultiset(List<String> a, List<String> b) {
   if (a.length != b.length) return false;
   final counts = <String, int>{};
@@ -78,6 +59,12 @@ bool _sameMultiset(List<String> a, List<String> b) {
   return true;
 }
 
+/// 「！」「？」の並び。足されると、言い方や意味が変わる。
+String _tones(String text) => text
+    .replaceAll('!', '！')
+    .replaceAll('?', '？')
+    .replaceAll(RegExp(r'[^！？]'), '');
+
 /// 検証ゲート本体。
 class AiFormatGate {
   static GateResult check({
@@ -88,30 +75,32 @@ class AiFormatGate {
     if (cand.isEmpty) {
       return const GateResult.reject('整形結果が空');
     }
-    final origSentences = splitSentences(original.trim());
-    final candSentences = splitSentences(cand);
+    final origSentences = sentenceRanges(original);
     if (origSentences.isEmpty) {
       return const GateResult.reject('原文に文がない');
     }
-    if (origSentences.length != candSentences.length) {
-      return GateResult.reject(
-        '文の数が変化（原文${origSentences.length}文→整形${candSentences.length}文）',
-      );
+    if (!_sameMultiset(_numberTokens(original), _numberTokens(cand))) {
+      return const GateResult.reject('数値が原文と不一致');
     }
-    for (var i = 0; i < origSentences.length; i++) {
-      final o = origSentences[i];
-      final c = candSentences[i];
-      if (!_sameMultiset(_numberTokens(o), _numberTokens(c))) {
-        return GateResult.reject('${i + 1}文目の数値が原文と不一致');
-      }
-      if (_negationCount(o) != _negationCount(c)) {
-        return GateResult.reject('${i + 1}文目の否定表現が原文と不一致');
-      }
-      if (!_sameMultiset(_katakanaRuns(o), _katakanaRuns(c))) {
-        return GateResult.reject('${i + 1}文目のカタカナ語が原文と不一致');
-      }
-      if (!_sameMultiset(_alphaRuns(o), _alphaRuns(c))) {
-        return GateResult.reject('${i + 1}文目の英字語が原文と不一致');
+    if (_negationCount(original) != _negationCount(cand)) {
+      return const GateResult.reject('否定表現が原文と不一致');
+    }
+    final match = matchSource(original, cand);
+    if (match == null) {
+      return const GateResult.reject('原文にない言葉、または消えた言葉がある');
+    }
+    if (_tones(original) != _tones(cand)) {
+      return const GateResult.reject('「！」「？」が原文と不一致');
+    }
+    // 原文の文の区切りは、整えた文でも区切りのまま残っていること。
+    final kept = match.keys.toList()..sort();
+    for (var k = 1; k < kept.length; k++) {
+      final before = match[kept[k - 1]]!;
+      final after = match[kept[k]]!;
+      final split = origSentences.any((r) => r.end > before && r.end <= after);
+      final gap = cand.substring(kept[k - 1] + 1, kept[k]);
+      if (split && !gap.split('').any(isSentenceEnd)) {
+        return const GateResult.reject('原文の文の区切りが消えた');
       }
     }
     return const GateResult.ok();

@@ -1,5 +1,5 @@
 /// 整形ロジック（コンセプト v1.6 柱2）。
-/// - 補正は言い淀み除去だけ。否定・数値・日付・固有名詞は変更しない。
+/// - 補正は言い淀みを落とすことと、句読点の無い文に区切りを打つことだけ。
 /// - 要約は抽出型のみ（発話の文を選ぶだけ。新しい文は生成しない）。
 /// - タイトルは発話の言葉からの下書き。
 library;
@@ -7,107 +7,184 @@ library;
 /// 言い淀みとして落としてよい「単独節」の一覧。
 /// 節全体がこの語だけのときだけ落とすので、意味のある語は消えない。
 const _fillers = {
-  'えーと',
-  'えっと',
+  ..._plainFillers,
   'えー',
-  'あのー',
   'あの',
-  'そのー',
   'その',
-  'うーん',
   'まあ',
   'なんか',
 };
 
-/// 安全条件：数字・日付・否定を含む節は補正対象にしない。
-bool _isProtectedClause(String clause) {
-  if (RegExp(r'[0-9０-９]').hasMatch(clause)) return true;
-  if (clause.contains('ない') || clause.contains('ず') || clause.contains('ぬ')) {
-    return true;
+/// 前後を見なくても、ほぼ言い淀みと分かる語（長い順）。
+const _plainFillers = [
+  'えーっと',
+  'えーと',
+  'えっと',
+  'ええと',
+  'あのー',
+  'そのー',
+  'うーん',
+];
+
+/// 句読点と空白。言葉の中身には数えない。
+bool isPunctuation(String ch) => _punctuation.hasMatch(ch);
+final _punctuation = RegExp(r'[\s、。，．,.！？!?「」『』…]');
+
+/// 「あの店」「そのとき」のように、後ろの言葉を指しているか。
+/// 指していないと言い切れる語が続くときだけ、言い淀みとみなす。
+final _afterPointer = RegExp(
+  r'(それ|そし|そう|そこ|これ|ここ|でも|だから|まあ|なんか|今日|明日|昨日)',
+);
+
+/// [text] の [at] から始まる言い淀みの長さ。無ければ 0。
+/// 句読点が無くても、言い淀みと言い切れるものだけを数える。
+int fillerLengthAt(String text, int at) {
+  bool edge(int i) => i < 0 || i >= text.length || isPunctuation(text[i]);
+  for (final f in _plainFillers) {
+    if (!text.startsWith(f, at)) continue;
+    // 「へえーと」「えーと言った」「うーんと伸びた」は言い淀みではない。
+    if (at > 0 && 'へねえすめ'.contains(text[at - 1])) return 0;
+    final rest = text.substring(at + f.length);
+    if (RegExp(r'^(言|思|聞|いう|いっ|と)').hasMatch(rest)) return 0;
+    return f.length;
   }
-  if (RegExp(r'(月|日|時|分|円|人|年)').hasMatch(clause)) return true;
-  return false;
+  for (final f in const ['えー', 'あの', 'その', 'まあ', 'なんか']) {
+    if (!text.startsWith(f, at)) continue;
+    final end = at + f.length;
+    if (edge(at - 1) && edge(end)) return f.length;
+    final next = _afterPointer.matchAsPrefix(text, end) != null;
+    final ok = switch (f) {
+      'あの' || 'その' => next,
+      'まあ' => text.startsWith('なんか', end),
+      // 「まあなんか」のように、言い淀みが続くときだけ。
+      'なんか' => at >= 2 && text.startsWith('まあ', at - 2),
+      _ => false,
+    };
+    return ok ? f.length : 0;
+  }
+  return 0;
 }
 
-/// 言い淀み除去の補正。
-/// 「、」で区切られた節が言い淀み単独の場合だけ落とす。
-/// それ以外の語順・語尾・内容には一切触らない（原文が正本）。
+/// 言い淀みを落とし、句読点の無い長い文には区切りを打つ補正。
+/// 言葉そのもの・語順・語尾には一切触らない（原文が正本）。
 String correctText(String raw) {
-  var text = raw.replaceAll(RegExp(r'[ \t]+'), ' ').trim();
-  // 文ごとに処理する（文末記号は保持）。
-  // 句読点だけの文（「。。」の2つ目の「。」など）は内容を持たないので
-  // ここで落とす。文単位で処理するため、補正後に文が潰れて
-  // 「。。」→「。」のように2文が1文に畳まれることはない（N-02）。
-  // そのため全体への '。。' 畳み込みは行わない（行うと対応表の文番号がずれる）。
-  final sentences = splitSentences(text);
-  final corrected = <String>[];
-  for (final sentence in sentences) {
-    final fixed = _correctSentence(sentence);
+  final text = raw.replaceAll(RegExp(r'[ \t]+'), ' ').trim();
+  final corrected = StringBuffer();
+  for (final range in sentenceRanges(text)) {
+    final fixed = _correctSentence(text.substring(range.start, range.end).trim());
     // 補正後に句読点だけになった文（「。。」の2つ目の「。」や、
     // 言い淀みだけの文「えーと。」）は内容を持たないので落とす。
     final body = fixed.replaceAll(RegExp(r'[。！？!?]+$'), '').trim();
     if (body.isEmpty) continue;
-    corrected.add(fixed);
+    corrected.write(fixed);
+    // 改行だけで分けて書いた文は、つなげずに改行を残す。
+    if (text[range.end - 1] == '\n' && !isSentenceEnd(fixed[fixed.length - 1])) {
+      corrected.write('\n');
+    }
   }
-  text = corrected.join();
   // 記号の重なりを整えるだけ（内容は変えない）。
-  text = text.replaceAll('、、', '、');
-  text = text.replaceAll(RegExp(r'^、'), '');
-  return text.trim();
+  return corrected
+      .toString()
+      .replaceAll('、、', '、')
+      .replaceAll(RegExp(r'^、'), '')
+      .trim();
 }
 
 String _correctSentence(String sentence) {
   // 末尾の句読点を分離してから節を処理する。
   final match = RegExp(r'^(.*?)([。！？!?]*)$', dotAll: true).firstMatch(sentence);
   if (match == null) return sentence;
-  var body = match.group(1)!;
   final tail = match.group(2)!;
-  final clauses = body.split('、');
   final kept = <String>[];
-  for (final clause in clauses) {
+  for (final clause in match.group(1)!.split('、')) {
     final trimmed = clause.trim();
-    if (trimmed.isEmpty) continue;
-    if (_fillers.contains(trimmed) && !_isProtectedClause(trimmed)) {
-      continue; // 言い淀み単独の節だけ落とす
-    }
-    kept.add(clause);
+    if (trimmed.isEmpty || _fillers.contains(trimmed)) continue;
+    final rest = _dropFillers(trimmed);
+    if (rest.isNotEmpty) kept.add(rest);
   }
-  body = kept.join('、');
-  return body + tail;
+  final body = kept.join('、');
+  // 読点を打って書かれた文は、本人の区切りをそのまま使う。
+  if (body.contains('、') || body.length < _longSentence) return body + tail;
+  final marked = _markBreaks(body);
+  return marked + (tail.isEmpty && marked.contains('。') ? '。' : tail);
 }
 
-/// 補正後の各文が、原文の何番目の文に対応するかの対応表。
-/// 補正は文単位で処理され文の順序は変わらないため、原文を文ごとに補正して
-/// 空にならなかった文の原文インデックスを集めれば、補正後テキストの文番号と
-/// 対応づけられる（出所照合 I-01/I-07 の土台）。
-List<int> correctedSentenceSourceIndices(String rawText) {
-  final rawSentences = splitSentences(rawText);
-  final result = <int>[];
-  for (var i = 0; i < rawSentences.length; i++) {
-    if (splitSentences(correctText(rawSentences[i])).isNotEmpty) {
-      result.add(i);
-    }
+String _dropFillers(String clause) {
+  final out = StringBuffer();
+  for (var i = 0; i < clause.length;) {
+    final length = fillerLengthAt(clause, i);
+    if (length == 0) out.write(clause[i++]);
+    i += length;
   }
-  return result;
+  return out.toString().trim();
 }
 
-/// 文に分割する（句読点は各文の末尾に残す）。
-List<String> splitSentences(String text) {
-  final result = <String>[];
-  final buffer = StringBuffer();
+/// 区切りを補うのは、この長さ以上で句読点の無い文だけ。
+const _longSentence = 25;
+
+/// 新しい文の始まりと言い切れる言葉。
+const _openers = 'それから|そして|そしたら|それで|だから|しかし|その後|そのあと|次に';
+const _days = '今日は|明日は|昨日は';
+
+/// 文の終わり。「また」「まだ」「ただ」「あなた」の「た・だ」は含めない。
+const _past = '(?<![まな])た|(?<![またい])だ';
+
+/// 丁寧な動詞の終わり。前が動詞の形のときだけ（「ますだくん」「冷ました」は違う）。
+const _politeVerb =
+    '(?<=[いきぎしじちにびみりえけげせぜてでねべめれ見出来寝着得])(?:ます|ました|ません|ませんでした)';
+
+/// 「〜ないでもいい」「〜するでもなく」は続きの言葉なので、
+/// 「でも」の前では「ない」「る」を文の終わりとみなさない。
+final _endThenOpener = RegExp(
+  '(?:$_past|です|$_politeVerb|ない|る)(?=$_openers)'
+  '|(?:$_past|です|$_politeVerb)(?=でも)'
+  '|(?:です|$_politeVerb)(?:よね|よ|ね)(?=でも|$_openers)',
+);
+
+/// 「待ちに待った今日は」「迎えた今日は」は、日を飾る言葉。
+final _endThenDay = RegExp(
+  '(?:(?<!待っ|迎え)(?:$_past)|です|$_politeVerb)(?=$_days)',
+);
+
+/// 丁寧な終わり方。後ろに「が・けど・から」などが続くときは文の途中。
+/// 「駅ですごく」「電話ですぐ」のような「で＋す…」も除く。
+final _politeEnd = RegExp(
+  '(?:です(?!ぐ|ご[いくしさす]|み[まみ]|ま[せしす]|れ|べ|き[やよら]|てき|てる|こし|ず[しみ]|ぎ|る|む)'
+  '|$_politeVerb)'
+  '(?!と(?![てに])|で(?!も)|も(?!う)|た[めらり]|ます|[がけかしのよねらりわなはにをっ、。]|\$)',
+);
+
+/// 文の途中の息継ぎ。
+final _pause = RegExp('(けれど|けど)(?![もね、。])|て(?=それから|そして|その後|そのあと)');
+
+String _markBreaks(String body) {
+  var text = body;
+  for (final end in [_endThenOpener, _endThenDay, _politeEnd]) {
+    text = text.replaceAllMapped(end, (m) => '${m[0]}。');
+  }
+  return text.replaceAllMapped(_pause, (m) => '${m[0]}、');
+}
+
+/// 文の範囲（句読点は各文の末尾に含める。中身の無い文は除く）。
+List<({int start, int end})> sentenceRanges(String text) {
+  final result = <({int start, int end})>[];
+  var start = 0;
   for (var i = 0; i < text.length; i++) {
-    final ch = text[i];
-    buffer.write(ch);
-    if (ch == '。' || ch == '！' || ch == '？' || ch == '!' || ch == '?' || ch == '\n') {
-      final s = buffer.toString().trim();
-      if (s.isNotEmpty) result.add(s);
-      buffer.clear();
+    if (!isSentenceEnd(text[i]) && i != text.length - 1) continue;
+    if (text.substring(start, i + 1).trim().isNotEmpty) {
+      result.add((start: start, end: i + 1));
     }
+    start = i + 1;
   }
-  final rest = buffer.toString().trim();
-  if (rest.isNotEmpty) result.add(rest);
   return result;
 }
+
+bool isSentenceEnd(String ch) => '。！？!?\n'.contains(ch);
+
+/// 文に分割する。
+List<String> splitSentences(String text) => [
+  for (final r in sentenceRanges(text)) text.substring(r.start, r.end).trim(),
+];
 
 /// 抽出型要約の1行。出所（何番目の文か）を必ず持つ。
 class SummaryLine {
@@ -139,12 +216,22 @@ List<SummaryLine> extractSummary(String correctedText, {int maxLines = 3}) {
   return [for (final i in ordered) SummaryLine(text: sentences[i], sentenceIndex: i)];
 }
 
-/// タイトルの下書き：最初の文から作り、20字程度に収める。
+/// タイトルの下書き：最初の文から作り、20字までに収める。
+/// 長いときは、言葉の途中でなく息継ぎの所で切る。
 String makeTitle(String correctedText) {
   final sentences = splitSentences(correctedText);
   if (sentences.isEmpty) return '無題';
   var title = sentences.first.replaceAll(RegExp(r'[。！？!?]+$'), '');
-  if (title.length > 20) title = title.substring(0, 20);
+  if (title.length > 20) {
+    final next = title[20];
+    title = title.substring(0, 20);
+    final breaks = RegExp(r'、|けど|(?<!はじめ|初め)て(?![いるもきくしみはかなたよねっ])')
+        .allMatches(title + next)
+        .where((m) => m.end >= 8 && m.end <= 20);
+    if (breaks.isNotEmpty) {
+      title = title.substring(0, breaks.last.end).replaceAll(RegExp(r'、$'), '');
+    }
+  }
   return title;
 }
 
